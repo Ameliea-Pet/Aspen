@@ -189,8 +189,7 @@ export function AppointmentPage({
 
       if (insertError || !data?.booking_reference) {
         setError(
-          insertError?.message ??
-            "We could not save your appointment request. Please try again.",
+          "We could not save your appointment. Refresh the listing and check that the service is still available.",
         );
         return;
       }

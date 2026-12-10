@@ -1,13 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Run with PGLITE_MODULE pointing at a temporary @electric-sql/pglite install.
 // This tests actual PostgreSQL policies/triggers in memory, never live Supabase.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-if (!process.env.PGLITE_MODULE) {
-  console.log('SQL integration checks skipped: set PGLITE_MODULE to a temporary PGlite installation.');
-  process.exit(0);
-}
-const { PGlite } = require(process.env.PGLITE_MODULE);
+const { PGlite } = require('@electric-sql/pglite');
 const read = (name) => fs.readFileSync(`supabase/migrations/${name}`, 'utf8');
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 

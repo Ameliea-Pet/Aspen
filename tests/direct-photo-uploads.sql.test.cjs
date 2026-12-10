@@ -1,9 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Real PostgreSQL via a temporary PGlite install; never connects to Supabase.
+// Isolated PostgreSQL via PGlite; never connects to Supabase.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-if (!process.env.PGLITE_MODULE) { console.log('Set PGLITE_MODULE to run SQL integration checks.'); process.exit(0); }
-const { PGlite } = require(process.env.PGLITE_MODULE);
+const { PGlite } = require('@electric-sql/pglite');
 const read = name => fs.readFileSync(`supabase/migrations/${name}`, 'utf8');
 const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 (async()=>{

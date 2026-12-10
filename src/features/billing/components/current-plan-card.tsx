@@ -59,7 +59,7 @@ export function CurrentPlanCard({
       ) : (
         <>
           <div className="flex flex-wrap items-baseline gap-3">
-            <strong className="text-2xl">{s.plan}</strong>
+            <strong className="min-w-0 wrap-anywhere text-2xl">{s.plan}</strong>
             <span
               className={
                 state.suspended

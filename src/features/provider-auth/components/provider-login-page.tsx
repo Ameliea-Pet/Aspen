@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { safeReturnPath } from "@/features/auth/return-path";
 import { AuthForm } from "@/features/auth/components/auth-form";
 import { AmelieaLogo } from "@/components/brand/ameliea-logo";
 
@@ -23,7 +24,7 @@ export function ProviderLoginPage() {
                 typeof window !== "undefined"
                   ? new URLSearchParams(window.location.search).get("next")
                   : null;
-              router.replace(nextPath || "/tenant-dashboard");
+              router.replace(safeReturnPath(nextPath, "/tenant-dashboard"));
             }}
           />
         </section>

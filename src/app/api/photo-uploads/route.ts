@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       });
       if (error) {
         if (/rate limit/i.test(error.message)) throw new UploadError("Upload limit reached. Wait before trying more images.", 429);
-        if (error.code === "P0001") throw new UploadError(error.message, 409);
+        if (error.code === "P0001") throw new UploadError("This upload cannot be reserved. Refresh the gallery and try again.", 409);
         throw error;
       }
       stage = "storage";
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       p_id: ticket.id, p_content_type: finalType, p_byte_size: finalSize,
     });
     if (error) {
-      if (error.code === "P0001") throw new UploadError(error.message, 409);
+      if (error.code === "P0001") throw new UploadError("The gallery changed. Refresh it before retrying this upload.", 409);
       // Retain the validated object when commit outcome is unknown; retries reconcile.
       throw error;
     }

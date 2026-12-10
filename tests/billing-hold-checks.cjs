@@ -16,6 +16,14 @@ module.exports = async function billingHoldChecks({
   await db.exec(read("0033_tenant_calendar.sql"));
   await db.exec(read("0039_billing_hold_booking_guard.sql"));
   await db.exec(read("0039_billing_hold_booking_guard.sql"));
+  await db.exec(read("0040_security_boundaries.sql"));
+  await db.exec(read("0040_security_boundaries.sql"));
+  assert.equal(await scalar("select has_column_privilege('authenticated','appointments','status','insert')"), false);
+  assert.equal(await scalar("select has_column_privilege('authenticated','appointments','customer_id','update')"), false);
+  assert.equal(await scalar("select has_column_privilege('authenticated','appointments','status','update')"), true);
+  await as(uid(4));
+  await db.query("select consume_photo_upload_quota('document_reserve')");
+  await assert.rejects(db.query("select consume_photo_upload_quota('reserve')"), /Verified upload account required/);
   await as(uid(1));
   await db.query(
     "select enroll_tenant_subscription($1,'Basic',billing_today())",

@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { safeReturnPath } from "../return-path";
 
 import {
   AuthDialog,
@@ -54,7 +55,7 @@ export function AuthRoutePage({
       initialMode={initialMode}
       notice={notice}
       onSubmitSuccess={() => {
-        router.replace(nextPath?.startsWith("/") ? nextPath : "/");
+        router.replace(safeReturnPath(nextPath));
       }}
     />
   );

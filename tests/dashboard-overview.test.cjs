@@ -210,8 +210,8 @@ function database({ failed = false, unauthorized = false } = {}) {
 test("overview scopes every count/list to the authenticated business with bounded previews", async () => {
   const { calls, api } = database();
   const result = await api.getDashboardOverview("owned");
-  assert.equal(result.total, 12);
-  assert.equal(result.activeServices, 12);
+  assert.equal(result.pending.count, 12);
+  assert.equal(result.upcoming.count, 12);
   assert.equal(result.unread, 4);
   assert.ok(
     calls[0].filters.some(
@@ -236,12 +236,7 @@ test("overview scopes every count/list to the authenticated business with bounde
       ([key, value]) => key === "status" && value === "Confirmed",
     ),
   );
-  const services = calls.find((c) => c.table === "business_services");
-  assert.ok(
-    services.filters.some(
-      ([key, value]) => key === "status" && value === "active",
-    ),
-  );
+  assert.deepEqual(calls.find((c) => c.name === "provider_unread_messages").args, { p_business_id: "owned" });
 });
 test("another business or unauthorized user cannot request dashboard metrics", async () => {
   const other = database();
@@ -257,8 +252,8 @@ test("another business or unauthorized user cannot request dashboard metrics", a
 test("metric query failures remain unavailable instead of displaying zero", async () => {
   const { api } = database({ failed: true });
   const result = await api.getDashboardOverview("owned");
-  assert.equal(result.total, null);
-  assert.equal(result.activeServices, null);
+  assert.equal(result.pending.count, null);
+  assert.equal(result.upcoming.count, null);
   assert.equal(result.upcoming.rows, null);
   assert.equal(result.unread, null);
 });

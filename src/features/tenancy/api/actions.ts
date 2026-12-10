@@ -59,13 +59,8 @@ export async function submitProviderApplication(input: unknown): Promise<ActionR
     billing_details: value.billing,
   }).select("id").single();
   if (error) {
-    // Keep the client-facing message safe, but retain the database diagnostic in
-    // server logs so schema/RLS problems are distinguishable from transient failures.
     console.error("submitProviderApplication insert failed", {
       code: error.code,
-      message: error.message,
-      details: error.details,
-      hint: error.hint,
     });
 
     if (error.code === "42703" || error.code === "PGRST204") {
@@ -85,7 +80,7 @@ export async function saveBusinessProfile(input: unknown): Promise<ActionResult>
   const parsed = businessProfileSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed);
   const current = await getCurrentProfile();
-  if (!current?.user || !current.profile || current.profile.role !== "provider") return { ok: false, error: "Provider access is required." };
+  if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const value = parsed.data;
   const supabase = await createSupabaseServerClient();
   const { data: existing } = await supabase.from("businesses").select("id, slug").eq("owner_id", current.user.id).limit(1).maybeSingle();
@@ -253,6 +248,10 @@ export async function deleteBusinessService(businessId: string, serviceId: strin
 }
 
 export async function deleteServiceMedia(serviceId: string, assetIds: string[]): Promise<ActionResult> {
+  if (!z.string().uuid().safeParse(serviceId).success || !Array.isArray(assetIds) ||
+      assetIds.length > 100 || !z.array(z.string().uuid()).safeParse(assetIds).success) {
+    return { ok: false, error: "Select valid service photos." };
+  }
   if (!assetIds.length) return { ok: true, id: serviceId };
   const current = await getCurrentProfile();
   if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
@@ -289,7 +288,7 @@ export async function saveBusinessHours(businessId: string, input: unknown): Pro
   const parsed = businessHoursUpdateSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed);
   const current = await getCurrentProfile();
-  if (!current?.user || !current.profile || current.profile.role !== "provider") return { ok: false, error: "Provider access is required." };
+  if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const supabase = await createSupabaseServerClient();
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const rows = parsed.data.hours.map((entry) => ({

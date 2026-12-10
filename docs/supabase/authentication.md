@@ -82,7 +82,7 @@ in `src/features/auth/components/auth-form.tsx`:
 Do not treat a client-side success message as proof of authorization. Server
 route protection uses the cookie-backed server client, `auth.getUser()`, and
 requires `user.email_confirmed_at` before allowing tenant/admin access. The
-Next 16 `proxy.ts` applies the same check before protected route rendering.
+Next 16 `src/proxy.ts` applies the same check before protected route rendering.
 
 When email confirmation is enabled, add this application callback URL to
 Supabase Dashboard → Authentication → URL Configuration:
@@ -146,7 +146,7 @@ process documented for production operations.
 
 ## 7. Route and session behavior
 
-Next 16 uses the root `proxy.ts` file. It refreshes the Supabase cookie
+Next 16 uses `src/proxy.ts` beside `src/app`. It refreshes the Supabase cookie
 session and protects tenant dashboard, business dashboard, and admin route
 prefixes. Server-only authorization helpers are in `src/server/auth/`.
 

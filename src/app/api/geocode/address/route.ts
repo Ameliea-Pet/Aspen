@@ -2,7 +2,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q")?.trim();
 
-  if (!query || query.length < 5) {
+  if (!query || query.length < 5 || query.length > 200) {
     return Response.json({ error: "Enter a more complete street address." }, { status: 400 });
   }
 
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
         Accept: "application/json",
         "User-Agent": "Ameliea local business registration address lookup",
       },
+      signal: AbortSignal.timeout(8000),
       next: { revalidate: 3600 },
     });
 

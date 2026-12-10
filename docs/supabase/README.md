@@ -204,7 +204,7 @@ session and only permits same-site relative `next` paths.
 ## Security and route behavior
 
 - Browser auth uses `@supabase/ssr` and the publishable key.
-- `proxy.ts` refreshes the Supabase session and protects tenant dashboard,
+- `src/proxy.ts` refreshes the Supabase session and protects tenant dashboard,
   business dashboard, and admin route prefixes when Supabase is configured.
 - Server code should use `createSupabaseServerClient()` and call
   `auth.getUser()` for authorization decisions. Do not trust client state or

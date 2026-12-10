@@ -1,13 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-if (!process.env.PGLITE_MODULE) {
-  console.log(
-    "Chat SQL tests skipped: set PGLITE_MODULE to a temporary PGlite installation.",
-  );
-  process.exit(0);
-}
-const { PGlite } = require(process.env.PGLITE_MODULE);
+const { PGlite } = require('@electric-sql/pglite');
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const read = (file) => fs.readFileSync(`supabase/migrations/${file}`, "utf8");
 (async () => {
