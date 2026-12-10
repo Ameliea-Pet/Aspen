@@ -30,6 +30,8 @@ export async function getProviderApplications() {
   const documentsByApplication = new Map<string, Array<{ label: string; url: string | null }>>();
   for (const asset of mediaAssets ?? []) {
     const applicationId = String(asset.provider_application_id);
+    const prefix = `applications/${applicationId}/identity_document/${asset.id}-`;
+    if (!asset.object_key.startsWith(prefix) || !/^[a-z0-9._-]+$/i.test(asset.object_key.slice(prefix.length))) continue;
     const url = await createR2DownloadUrl(String(asset.object_key)).catch(() => null);
     const documents = documentsByApplication.get(applicationId) ?? [];
     documents.push({ label: String(asset.original_filename ?? "Verification document"), url });

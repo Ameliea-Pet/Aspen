@@ -59,10 +59,9 @@ export async function POST(request: Request) {
     if (!service) return failure("Service not found or access denied.", 404);
 
     stage = "upload_limits";
-    const { count, error: countError } = await supabase.from("media_assets").select("id", { count: "exact", head: true })
-      .eq("owner_id", current.user.id).gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
-    if (countError) throw countError;
-    if ((count ?? 0) >= 30) return failure("Too many uploads. Please wait before uploading more files.", 429);
+    const { error: quotaError } = await supabase.rpc("consume_photo_upload_quota", { p_phase: "reserve" });
+    if (quotaError?.message?.includes("Upload rate limit reached")) return failure("Too many uploads. Please wait before uploading more files.", 429);
+    if (quotaError) throw quotaError;
 
     stage = "validation";
     const source = new Uint8Array(await file.arrayBuffer());

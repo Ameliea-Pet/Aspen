@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
+
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -168,7 +170,11 @@ export function SiteHeader() {
   const closeMenus = () => setMobileOpen(false);
 
   const signOut = async () => {
-    await getSupabaseBrowserClient().auth.signOut();
+    const { error } = await getSupabaseBrowserClient().auth.signOut();
+    if (error) {
+      toast({ title: "Sign-out failed. Please try again.", variant: "destructive" });
+      return;
+    }
     clearListingDraft();
     setUser(null);
     setProviderAccess(null);

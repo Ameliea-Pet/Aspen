@@ -14,7 +14,6 @@ type R2Config = {
   bucketName: string;
   accessKeyId: string;
   secretAccessKey: string;
-  publicUrl?: string;
 };
 
 let client: S3Client | undefined;
@@ -25,7 +24,6 @@ function getR2Config(): R2Config {
   const bucketName = process.env.R2_BUCKET_NAME;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
-  const publicUrl = process.env.R2_PUBLIC_URL?.replace(/\/$/, "");
   if (!endpoint || !bucketName || !accessKeyId || !secretAccessKey) {
     throw new Error("Cloudflare R2 is not configured on the server.");
   }
@@ -33,7 +31,7 @@ function getR2Config(): R2Config {
   if (url.protocol !== "https:" || !url.hostname.endsWith(".r2.cloudflarestorage.com") || url.pathname !== "/") {
     throw new Error("R2_ENDPOINT must be the account S3 endpoint, without a bucket path.");
   }
-  return { endpoint, bucketName, accessKeyId, secretAccessKey, publicUrl };
+  return { endpoint, bucketName, accessKeyId, secretAccessKey };
 }
 
 function getClient() {
@@ -56,55 +54,43 @@ export function getR2BucketName() {
   return getR2Config().bucketName;
 }
 
-export function getR2PublicUrl(objectKey: string) {
-  const publicUrl = getR2Config().publicUrl;
-  return publicUrl ? `${publicUrl}/${objectKey}` : undefined;
+function finalBucket(key: string) {
+  return key.startsWith("applications/") ? receiptBucket() : getR2BucketName();
 }
 
-export async function createR2UploadUrl(
-  objectKey: string,
-  contentType: string,
-  expiresIn = 600,
-) {
-  const command = new PutObjectCommand({
-    Bucket: getR2BucketName(),
-    Key: objectKey,
-    ContentType: contentType,
-  });
-  return getSignedUrl(getClient(), command, { expiresIn });
+// Older documents used the listing bucket. Only fall back on a confirmed miss.
+async function existingBucket(key: string) {
+  const bucket = finalBucket(key);
+  if (key.startsWith("applications/")) {
+    try {
+      await getClient().send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (cause) {
+      if ((cause as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode !== 404) throw cause;
+      return getR2BucketName();
+    }
+  }
+  return bucket;
 }
 
 export async function createR2DownloadUrl(objectKey: string, expiresIn = 300, cacheControl = "private, no-store") {
   const command = new GetObjectCommand({
-    Bucket: getR2BucketName(),
+    Bucket: await existingBucket(objectKey),
     Key: objectKey,
     ResponseCacheControl: cacheControl,
+    ResponseContentDisposition: objectKey.startsWith("applications/") ? "attachment" : undefined,
   });
   return getSignedUrl(getClient(), command, { expiresIn });
 }
 
-export async function readR2Object(objectKey: string) {
-  const response = await getClient().send(
-    new GetObjectCommand({ Bucket: getR2BucketName(), Key: objectKey }),
-  );
-  if (!response.Body) throw new Error("The uploaded object has no content.");
-  const bytes = await response.Body.transformToByteArray();
-  return {
-    bytes,
-    contentType: response.ContentType ?? "",
-    contentLength: Number(response.ContentLength ?? bytes.byteLength),
-  };
-}
-
 export async function headR2Object(objectKey: string) {
   return getClient().send(
-    new HeadObjectCommand({ Bucket: getR2BucketName(), Key: objectKey }),
+    new HeadObjectCommand({ Bucket: finalBucket(objectKey), Key: objectKey }),
   );
 }
 
 export async function deleteR2Object(objectKey: string) {
   await getClient().send(
-    new DeleteObjectCommand({ Bucket: getR2BucketName(), Key: objectKey }),
+    new DeleteObjectCommand({ Bucket: await existingBucket(objectKey), Key: objectKey }),
   );
 }
 
@@ -171,8 +157,8 @@ export async function finalizedPhotoMatches(key: string, byteSize: number, sha25
 export async function putValidatedPhoto(key: string, bytes: Uint8Array, contentType: string, sha256: string) {
   try {
     await getClient().send(new PutObjectCommand({
-      Bucket: getR2BucketName(), Key: key, Body: bytes, ContentType: contentType,
-      IfNoneMatch: "*", Metadata: { sha256 }, CacheControl: "private, max-age=300", ContentDisposition: "inline",
+      Bucket: finalBucket(key), Key: key, Body: bytes, ContentType: contentType,
+      IfNoneMatch: "*", Metadata: { sha256 }, CacheControl: key.startsWith("applications/") ? "private, no-store" : "private, max-age=300", ContentDisposition: key.startsWith("applications/") ? "attachment" : "inline",
     }));
   } catch (cause) {
     if ((cause as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode !== 412) throw cause;

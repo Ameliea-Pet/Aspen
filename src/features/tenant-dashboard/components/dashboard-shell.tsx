@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
+
 import { AmelieaLogo } from "@/components/brand/ameliea-logo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,7 +15,11 @@ import { clearListingDraft } from "@/features/business-profile/store/onboarding.
 export function DashboardShell({ children, businessName }: { children: React.ReactNode; businessName: string }) {
   const router = useRouter();
   const logout = async () => {
-    await getSupabaseBrowserClient().auth.signOut();
+    const { error } = await getSupabaseBrowserClient().auth.signOut();
+    if (error) {
+      toast({ title: "Sign-out failed. Please try again.", variant: "destructive" });
+      return;
+    }
     clearListingDraft();
     router.replace("/");
   };

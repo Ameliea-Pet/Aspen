@@ -39,7 +39,11 @@ function routeFixture({ authorized = true, photos = [], rpcError = null, validat
     businesses: [{ id: bid, cover_photo_path: null }],
     media_assets: Array.from({ length: recentUploadCount }, () => ({ owner_id: 'owner' })),
   });
-  supabase.rpc = async (name, input) => { calls.push({ name, input }); return { data: null, error: rpcError }; };
+  supabase.rpc = async (name, input) => {
+    if (name === 'consume_photo_upload_quota') return { error: recentUploadCount >= 30 ? { message: 'Upload rate limit reached; retry later' } : null };
+    calls.push({ name, input });
+    return { data: null, error: rpcError };
+  };
   const route = load('src/app/api/business-photos/route.ts', {
     'next/cache': { revalidateTag() {}, revalidatePath() {} },
     '@/lib/r2/client': { putR2Photo: async (...args) => writes.push(args), deleteR2Object: async (key) => deletes.push(key) },
@@ -67,7 +71,7 @@ function serviceRequest(file = png, extra = {}) {
 
 function serviceRouteFixture({ authorized = true, storageError = null, metadataError = null, countError = null, actualValidation = false } = {}) {
   const writes = []; const deletes = []; let inserted;
-  const supabase = { from(table) {
+  const supabase = { rpc: async () => ({ error: countError }), from(table) {
     if (table === 'business_services') return {
       select() { return this; }, eq() { return this; }, async maybeSingle() {
         return { data: authorized ? { id: serviceId, businesses: { slug: 'actual-business' } } : null, error: null };
@@ -349,7 +353,7 @@ test('business hours save by weekday name rather than array position', async () 
   let rows;
   const { saveBusinessHours } = load('src/features/tenancy/api/actions.ts', {
     'next/cache': { revalidateTag() {}, revalidatePath() {} }, '@/lib/r2/client': {},
-    '@/server/auth/session': { getCurrentProfile: async () => ({ user: { id: 'owner' }, profile: { role: 'provider' } }) },
+    '@/server/auth/session': { isEmailVerified: (user) => Boolean(user.email_confirmed_at), getCurrentProfile: async () => ({ user: { id: 'owner', email_confirmed_at: 'confirmed' }, profile: { role: 'provider' } }) },
     '@/lib/supabase/server-client': { createSupabaseServerClient: async () => ({ from: () => ({ upsert: async (value) => { rows = value; return { error: null }; } }) }) },
   });
   const hours = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((day) => ({ day, open: true, openTime: '08:00', closeTime: '17:00' }));

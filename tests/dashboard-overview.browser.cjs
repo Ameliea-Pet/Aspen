@@ -61,6 +61,8 @@ function load(file) {
   const { DashboardContentSkeleton } = load(
     "src/components/loading/dashboard-skeletons.tsx",
   );
+  const { DashboardBillingNotice } = load("src/features/billing/components/dashboard-billing-notice.tsx");
+  const { CurrentPlanCard } = load("src/features/billing/components/current-plan-card.tsx");
   const { addDays, manilaDate } = load("src/features/tenant-calendar/dates.ts");
   const today = manilaDate();
   const row = (id) => ({
@@ -177,7 +179,11 @@ function load(file) {
   const html = Object.fromEntries(
     Object.entries(cases).map(([key, props]) => [
       key,
-      renderToStaticMarkup(React.createElement(DashboardOverview, props)),
+      renderToStaticMarkup(React.createElement(React.Fragment, null,
+        React.createElement(DashboardBillingNotice, { billing: { ...props.billing, access: key !== "overdue", failed: key === "failed" } }),
+        React.createElement(DashboardOverview, { ...props, needsCover: key === "empty" }),
+        React.createElement(CurrentPlanCard, { ...props.billing, overview: true, failed: props.billing.subscriptionFailed }),
+      )),
     ]),
   );
   html.skeleton = renderToStaticMarkup(
@@ -214,18 +220,14 @@ function load(file) {
           assert.equal(await page.locator('[role="status"]').count(), 1);
           continue;
         }
-        assert.equal(
-          await page
-            .locator('section[aria-label="Business metrics"] a')
-            .count(),
-          4,
-        );
-        for (const suffix of ["appointments", "services", "billing", "profile"])
+        for (const label of ["Pending requests", "Upcoming appointments", "Unread messages"])
+          assert.equal(await page.getByRole("link", { name: new RegExp(label, "i") }).count(), 1);
+        for (const suffix of ["appointments", "calendar", "billing", "chat"])
           assert.ok(
             await page.locator(`a[href="/tenant-dashboard/${suffix}"]`).count(),
           );
         if (name === "populated") {
-          assert.ok(await page.getByText("₱1,499.00", { exact: true }).count());
+          assert.ok(await page.getByText(/Outstanding balance:.*1,499/).count());
           await page.keyboard.press("Tab");
           assert.equal(
             await page.evaluate(() => document.activeElement.tagName),
@@ -240,12 +242,10 @@ function load(file) {
         if (name === "overdue") {
           assert.ok(
             await page
-              .getByText("Pending verification", { exact: true })
+              .getByText("Payment pending verification", { exact: true })
               .count(),
           );
-          assert.ok(
-            await page.getByText("4 days overdue", { exact: true }).count(),
-          );
+          assert.ok(await page.getByRole("link", { name: "Contact support" }).count());
         }
       }
     }

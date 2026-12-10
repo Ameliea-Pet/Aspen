@@ -3,10 +3,16 @@
 import { invalidatePublicCatalog } from "@/features/tenancy/api/catalog-invalidation";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server-client";
+import { getRequiredSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@supabase/supabase-js";
 import { getCurrentProfile } from "@/server/auth/session";
-import { createR2DownloadUrl, createR2UploadUrl, deleteR2Object, getR2PublicUrl, readR2Object } from "@/lib/r2/client";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { validateBusinessImageUpload } from "@/features/business-photos/validate";
+import { isCompletePdf } from "../pdf";
+import { createR2DownloadUrl, createPhotoStagingUrl, readStagedPhoto, putValidatedPhoto, deleteStagedPhoto, deleteR2Object } from "@/lib/r2/client";
 import { mediaUploadRequestSchema, type MediaUploadRequest } from "../schemas";
-import { detectMediaType, isMediaTypeAllowed } from "../validation";
+
 import type { MediaAsset, MediaUploadTicket } from "../types";
 
 type ActionResult<T = MediaAsset> = { ok: true; data: T } | { ok: false; error: string };
@@ -45,11 +51,17 @@ function objectKey(input: MediaUploadRequest, userId: string, assetId: string) {
 }
 
 async function getOwnedAsset(assetId: string) {
+  if (!z.string().uuid().safeParse(assetId).success) return null;
   const current = await getCurrentProfile();
   if (!current?.user || !current.profile) return null;
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from("media_assets").select("*").eq("id", assetId).maybeSingle();
-  if (!data) return null;
+  if (!data || !current.user.email_confirmed_at) return null;
+  const target = data.service_id ? `services/${data.service_id}`
+    : data.provider_application_id ? `applications/${data.provider_application_id}`
+    : `businesses/${data.business_id}`;
+  const prefix = `${target}/${data.category}/${data.id}-`;
+  if (!data.object_key.startsWith(prefix) || !/^[a-z0-9._-]+$/i.test(data.object_key.slice(prefix.length))) return null;
   if (current.profile.role !== "admin" && data.owner_id !== current.user.id) return null;
   return { current, supabase, data };
 }
@@ -60,18 +72,13 @@ export async function createMediaUpload(input: unknown): Promise<ActionResult<Me
   if (["business_cover", "business_gallery"].includes(parsed.data.category)) return { ok: false, error: "Use the Business photos manager to upload gallery images." };
   if (parsed.data.category === "service_photo") return { ok: false, error: "Use the Services photo uploader so images are validated before storage." };
   const current = await getCurrentProfile();
-  if (!current?.user || !current.profile) return { ok: false, error: "You must be signed in to upload files." };
+  if (!current?.user?.email_confirmed_at || !current.profile) return { ok: false, error: "You must be signed in to upload files." };
   if (!(await canManageTarget(parsed.data, current.user.id, current.profile.role === "admin"))) return { ok: false, error: "You are not allowed to upload to this record." };
 
   const assetId = crypto.randomUUID();
   const supabase = await createSupabaseServerClient();
-  const windowStart = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count } = await supabase
-    .from("media_assets")
-    .select("id", { count: "exact", head: true })
-    .eq("owner_id", current.user.id)
-    .gte("created_at", windowStart);
-  if ((count ?? 0) >= 30) return { ok: false, error: "Too many uploads. Please wait before uploading more files." };
+  const { error: quotaError } = await supabase.rpc("consume_photo_upload_quota", { p_phase: "document_reserve" });
+  if (quotaError) return { ok: false, error: "Upload limit reached or unavailable. Please try again later." };
   const key = objectKey(parsed.data, current.user.id, assetId);
   const { error } = await supabase.from("media_assets").insert({
     id: assetId,
@@ -89,7 +96,7 @@ export async function createMediaUpload(input: unknown): Promise<ActionResult<Me
   });
   if (error) return { ok: false, error: "Unable to create the media upload record." };
   try {
-    const uploadUrl = await createR2UploadUrl(key, parsed.data.contentType);
+    const uploadUrl = await createPhotoStagingUrl(`pending/media/${current.user.id}/${assetId}`, parsed.data.contentType, parsed.data.byteSize);
     return { ok: true, data: { assetId, objectKey: key, uploadUrl, expiresIn: 600 } };
   } catch {
     await supabase.from("media_assets").delete().eq("id", assetId);
@@ -102,29 +109,46 @@ export async function completeMediaUpload(assetId: string): Promise<ActionResult
   if (!owned) return { ok: false, error: "Media asset not found or access denied." };
   const { data, supabase } = owned;
   if (["business_cover", "business_gallery", "service_photo"].includes(data.category)) return { ok: false, error: "Use the validated photo uploader." };
+  if (data.status === "active") return { ok: true, data: await mapAsset(data) };
+  if (data.status !== "pending") return { ok: false, error: "This upload is no longer pending." };
+  const { error: quotaError } = await supabase.rpc("consume_photo_upload_quota", { p_phase: "document_validate" });
+  if (quotaError) return { ok: false, error: "Upload verification is unavailable. Please try again later." };
+  const stagingKey = `pending/media/${data.owner_id}/${assetId}`;
   try {
-    const object = await readR2Object(data.object_key);
-    const detectedType = detectMediaType(object.bytes);
-    if (object.contentLength !== Number(data.byte_size) || !isMediaTypeAllowed(data.content_type as MediaUploadRequest["contentType"], detectedType)) {
-      await deleteR2Object(data.object_key);
-      await supabase.from("media_assets").update({ status: "failed" }).eq("id", assetId);
-      return { ok: false, error: "The uploaded file failed server-side validation." };
+    const size = Number(data.byte_size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > 5 * 1024 * 1024) throw new Error("Invalid upload size");
+    const bytes = await readStagedPhoto(stagingKey, size);
+    if (data.content_type === "application/pdf") {
+      if (data.category !== "identity_document" || !/\.pdf$/i.test(data.original_filename) || !isCompletePdf(bytes)) throw new Error("Invalid document");
+    } else {
+      await validateBusinessImageUpload(bytes, data.original_filename, data.content_type);
     }
-    const { data: updated, error } = await supabase.from("media_assets").update({ status: "active", uploaded_at: new Date().toISOString() }).eq("id", assetId).select("*").single();
+    await putValidatedPhoto(data.object_key, bytes, data.content_type, createHash("sha256").update(bytes).digest("hex"));
+    let writer = supabase;
+    if (data.category === "identity_document") {
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) throw new Error("Document verification is unavailable");
+      writer = createClient(getRequiredSupabaseConfig().url, secret, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+    const { data: updated, error } = await writer.from("media_assets")
+      .update({ status: "active", uploaded_at: new Date().toISOString() })
+      .eq("id", assetId).eq("owner_id", data.owner_id).eq("object_key", data.object_key)
+      .eq("category", data.category).eq("status", "pending").select("*").single();
     if (error) throw error;
+    await deleteStagedPhoto(stagingKey).catch(() => {});
     if (updated.visibility === "public") invalidatePublicCatalog();
     return { ok: true, data: await mapAsset(updated) };
   } catch {
-    await supabase.from("media_assets").update({ status: "failed" }).eq("id", assetId);
+    // A concurrent completion may already have succeeded. The ticket can be retried.
     return { ok: false, error: "The uploaded file could not be verified." };
   }
 }
 
 async function mapAsset(row: Record<string, unknown>): Promise<MediaAsset> {
   const visibility = row.visibility as MediaAsset["visibility"];
-  const url = visibility === "public"
-    ? getR2PublicUrl(String(row.object_key)) ?? await createR2DownloadUrl(String(row.object_key))
-    : await createR2DownloadUrl(String(row.object_key));
+  const url = await createR2DownloadUrl(String(row.object_key));
   return {
     id: String(row.id),
     objectKey: String(row.object_key),
@@ -141,9 +165,7 @@ async function mapAsset(row: Record<string, unknown>): Promise<MediaAsset> {
 export async function getMediaUrl(assetId: string): Promise<ActionResult<{ url: string }>> {
   const owned = await getOwnedAsset(assetId);
   if (!owned || owned.data.status !== "active") return { ok: false, error: "Media asset not found or access denied." };
-  const url = owned.data.visibility === "public"
-    ? getR2PublicUrl(String(owned.data.object_key)) ?? await createR2DownloadUrl(String(owned.data.object_key))
-    : await createR2DownloadUrl(String(owned.data.object_key));
+  const url = await createR2DownloadUrl(String(owned.data.object_key));
   return { ok: true, data: { url } };
 }
 
@@ -166,12 +188,17 @@ export async function deleteMediaAsset(assetId: string): Promise<ActionResult<{ 
 }
 
 export async function linkApplicationMedia(applicationId: string, assetIds: string[]) {
+  if (!z.string().uuid().safeParse(applicationId).success ||
+      !Array.isArray(assetIds) || assetIds.length > 30 ||
+      !z.array(z.string().uuid()).safeParse(assetIds).success) {
+    return { ok: false, error: "Invalid application files." } as const;
+  }
   const current = await getCurrentProfile();
   if (!current?.user) return { ok: false, error: "You must be signed in." } as const;
   const supabase = await createSupabaseServerClient();
   const { data: application } = await supabase.from("provider_applications").select("id").eq("id", applicationId).eq("applicant_id", current.user.id).maybeSingle();
   if (!application) return { ok: false, error: "Application not found." } as const;
-  const { data: assets } = await supabase
+  const { data: assets, error: readError } = await supabase
     .from("media_assets")
     .select("object_key, original_filename, content_type, byte_size")
     .in("id", assetIds)
@@ -180,6 +207,9 @@ export async function linkApplicationMedia(applicationId: string, assetIds: stri
     .eq("category", "identity_document")
     .eq("visibility", "private")
     .eq("status", "active");
-  const { error } = await supabase.from("provider_applications").update({ identity_documents: assets ?? [] }).eq("id", applicationId);
+  if (readError || !assets || assets.length !== new Set(assetIds).size) {
+    return { ok: false, error: "Application files could not be verified." } as const;
+  }
+  const { error } = await supabase.from("provider_applications").update({ identity_documents: assets }).eq("id", applicationId);
   return error ? { ok: false, error: "Application files could not be linked." } as const : { ok: true } as const;
 }

@@ -43,12 +43,14 @@ export async function GET(request: Request) {
   const province = searchParams.get("province");
   const city = searchParams.get("city");
 
+  const validParent = (value: string | null) =>
+    value !== null && /^[\p{L}\p{M}0-9][\p{L}\p{M}0-9 .'()-]{0,119}$/u.test(value);
   let endpoint: string;
   if (level === "provinces") {
     endpoint = `${PSGC_BASE_URL}/provinces`;
-  } else if (level === "cities" && province) {
+  } else if (level === "cities" && province && validParent(province)) {
     endpoint = `${PSGC_BASE_URL}/provinces/${encodeURIComponent(province)}/cities-municipalities`;
-  } else if (level === "barangays" && city) {
+  } else if (level === "barangays" && city && validParent(city)) {
     endpoint = `${PSGC_BASE_URL}/cities-municipalities/${encodeURIComponent(city)}/barangays`;
   } else {
     return Response.json({ error: "A valid location level and parent are required." }, { status: 400 });
@@ -57,6 +59,7 @@ export async function GET(request: Request) {
   try {
     let response = await fetch(endpoint, {
       headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
       next: { revalidate: 86400 },
     });
 
@@ -64,6 +67,7 @@ export async function GET(request: Request) {
       const apiCityName = `City of ${city.slice(0, -5)}`;
       response = await fetch(`${PSGC_BASE_URL}/cities-municipalities/${encodeURIComponent(apiCityName)}/barangays`, {
         headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
         next: { revalidate: 86400 },
       });
     }
