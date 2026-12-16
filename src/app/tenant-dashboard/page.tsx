@@ -1,5 +1,9 @@
 import { CurrentPlanCard } from "@/features/billing/components/current-plan-card";
+import { DashboardBillingNotice } from "@/features/billing/components/dashboard-billing-notice";
+import { BillingStatusRefresh } from "@/features/billing/components/billing-status-refresh";
 import {
+  getBillingAccess,
+  getCurrentInvoice,
   getLatestPayment,
   getSubscription,
 } from "@/features/billing/api/queries";
@@ -28,16 +32,35 @@ export default async function TenantDashboardPage() {
       </section>
     );
   }
-  const [overview, subscription, payment] = await Promise.all([
+  const [overview, subscription, payment, invoice, access] = await Promise.all([
     getDashboardOverview(business.id),
     getSubscription(business.id),
     getLatestPayment(business.id),
+    getCurrentInvoice(business.id),
+    getBillingAccess(business.id),
   ]);
   const needsCover =
     !business.cover_photo_path &&
     ["pending", "published"].includes(business.status);
   return (
     <div className="space-y-6">
+      {(subscription.data?.due_on || subscription.error || access.error) && (
+        <BillingStatusRefresh />
+      )}
+      <DashboardBillingNotice
+        billing={{
+          subscription: subscription.data,
+          invoice: invoice.data,
+          payment: payment.data,
+          access: typeof access.data === "boolean" ? access.data : null,
+          failed: Boolean(
+            subscription.error ||
+            invoice.error ||
+            payment.error ||
+            access.error,
+          ),
+        }}
+      />
       <DashboardOverview
         name={business.name}
         needsCover={needsCover}

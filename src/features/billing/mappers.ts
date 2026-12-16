@@ -37,7 +37,7 @@ export function cycleState(s: Subscription, today = manilaDate()) {
     );
     return {
       suspended: true,
-      status: "Suspended",
+      status: "On Hold",
       reminder: `${s.renew ? "Payment overdue." : "Renewal was turned off."} Suspended since ${billingDateLabel(start)}. ${remaining ? `${remaining} days remain in the retention period, through ${billingDateLabel(addDays(end, -1))}.` : "The two-month retention period has ended. Your data is retained for account review."} Verified renewal restores eligible services.`,
     };
   }

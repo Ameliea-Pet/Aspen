@@ -23,6 +23,7 @@ export async function GET(request: Request) {
         "Accept-Language": "en",
         "User-Agent": "Ameliea city selector/1.0 (https://ameliea.com)",
       },
+      signal: AbortSignal.timeout(8000),
       next: { revalidate: 3600 },
     });
 

@@ -64,6 +64,25 @@ export function pageNumber(value?: string) {
 
 const invoiceFields =
   "id,number,business_id,billed_to,billing_name,billing_email,billing_address,plan,amount_php,credited_php,period_start,period_end,due_on,issued_at,status";
+export const getCurrentInvoice = cache(async (businessId: string) => {
+  const db = await createSupabaseServerClient();
+  return db
+    .from("tenant_invoices")
+    .select(invoiceFields, { count: "exact" })
+    .eq("business_id", businessId)
+    .eq("status", "open")
+    .order("number", { ascending: false })
+    .limit(1)
+    .maybeSingle<Invoice>();
+});
+
+// The database policy is authoritative, including scheduled Free plan transitions.
+// React cache only deduplicates within the authenticated request.
+export const getBillingAccess = cache(async (businessId: string) => {
+  const db = await createSupabaseServerClient();
+  return db.rpc("billing_access", { p_business: businessId });
+});
+
 export async function billingInvoices(businessId: string, page: number) {
   const db = await createSupabaseServerClient();
   const base = () =>
@@ -72,11 +91,7 @@ export async function billingInvoices(businessId: string, page: number) {
       .select(invoiceFields, { count: "exact" })
       .eq("business_id", businessId);
   const [current, history] = await Promise.all([
-    base()
-      .eq("status", "open")
-      .order("number", { ascending: false })
-      .limit(1)
-      .maybeSingle<Invoice>(),
+    getCurrentInvoice(businessId),
     base()
       .neq("status", "open")
       .order("number", { ascending: false })

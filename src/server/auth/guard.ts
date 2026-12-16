@@ -11,6 +11,8 @@ export async function requireUser(nextPath = "/") {
     const query = error ? `&error=${error}` : "";
     redirect(`/login?next=${encodeURIComponent(nextPath)}${query}`);
   }
+  // A restricted customer's profile is hidden by the shared database policy.
+  if (!current.profile) redirect("/account-unavailable");
   return current;
 }
 

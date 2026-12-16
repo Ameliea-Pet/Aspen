@@ -37,20 +37,22 @@ function getAuthErrorMessage(error: unknown) {
   const message = authError?.message ?? "";
 
   if (code === "over_email_send_rate_limit" || /email rate limit exceeded/i.test(message)) {
-    return "Email sending is temporarily rate-limited by Supabase. Wait before trying again, or configure a custom SMTP provider for continued testing.";
+    return "Please wait a few minutes before requesting another email.";
   }
 
   if (code === "oauth_provider_not_supported" || /unsupported provider/i.test(message)) {
-    return "Google sign-in is not enabled in the Supabase project yet. Enable Google under Authentication → Providers, then try again.";
+    return "Google sign-in is temporarily unavailable. Please try again later.";
   }
 
   if (code === "email_not_confirmed") {
     return "Please confirm your email address before signing in.";
   }
 
-  return error instanceof Error && error.message
-    ? error.message
-    : "Authentication failed. Please try again.";
+  if (code === "invalid_credentials") return "The email or password is incorrect.";
+  if (code === "weak_password") return "Choose a stronger password and try again.";
+  if (code === "same_password") return "Choose a different password.";
+  if (code === "over_request_rate_limit") return "Please wait a few minutes before trying again.";
+  return "Authentication failed. Please try again.";
 }
 
 export function AuthForm({
@@ -189,6 +191,10 @@ export function AuthForm({
             emailRedirectTo: getEmailVerificationRedirect(),
           },
         });
+        if (error?.code === "user_already_exists" || error?.code === "email_exists") {
+          setShowConfirmation(true);
+          return;
+        }
         if (error) throw error;
 
         // Supabase returns a session when email confirmation is disabled and

@@ -10,12 +10,15 @@ function isProtectedPath(pathname: string) {
 }
 
 export async function proxy(request: NextRequest) {
-  const response = NextResponse.next({ request });
+  let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!url || !anonKey || !isProtectedPath(request.nextUrl.pathname)) {
-    return response;
+  if (!isProtectedPath(request.nextUrl.pathname)) return response;
+  if (!url || !anonKey) {
+    return new NextResponse("Authentication is temporarily unavailable.", {
+      status: 503, headers: { "Cache-Control": "private, no-store" },
+    });
   }
 
   const supabase = createServerClient(url, anonKey, {
@@ -24,8 +27,9 @@ export async function proxy(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) => {
-          request.cookies.set(name, value);
           response.cookies.set(name, value, options);
         });
       },
@@ -35,18 +39,25 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  response.headers.set("Cache-Control", "private, no-store");
+  function redirectWithSession(url: URL) {
+    const redirect = NextResponse.redirect(url);
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    redirect.headers.set("Cache-Control", "private, no-store");
+    return redirect;
+  }
 
   if (!user) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", request.nextUrl.pathname);
-    return NextResponse.redirect(loginUrl);
+    return redirectWithSession(loginUrl);
   }
 
   if (!user.email_confirmed_at) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", request.nextUrl.pathname);
     loginUrl.searchParams.set("error", "email_not_confirmed");
-    return NextResponse.redirect(loginUrl);
+    return redirectWithSession(loginUrl);
   }
 
   const { data: profile } = await supabase
@@ -63,7 +74,7 @@ export async function proxy(request: NextRequest) {
     : isProviderRoute && profile?.role === "provider";
 
   if (!hasRequiredRole) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return redirectWithSession(new URL("/", request.url));
   }
 
   return response;

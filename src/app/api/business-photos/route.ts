@@ -54,15 +54,15 @@ export async function POST(request: Request) {
     const { businessId, action, photoId } = parsed.data;
     const owned = await ownedPhotoBusiness(businessId);
     if (!owned) return failure("Sign in with the verified provider account that owns this business.", 403);
-    const { supabase, business, ownerId } = owned;
+    const { supabase, business } = owned;
     // Check replacement ownership before uploading any bytes.
     const photos = await businessPhotos(supabase, businessId, business.cover_photo_path);
     if (!["add", "add_cover"].includes(action) && !photos.some((photo) => photo.id === photoId)) return failure("Photo not found.", 404);
     if (["add", "add_cover"].includes(action) && photos.length >= 12) return failure("You can upload up to 12 business photos.");
     if (["add", "replace", "add_cover", "replace_cover"].includes(action)) {
-      const { count } = await supabase.from("media_assets").select("id", { count: "exact", head: true })
-        .eq("owner_id", ownerId).gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
-      if ((count ?? 0) >= 30) return failure("Too many uploads. Please wait before uploading more files.", 429);
+      const { error } = await supabase.rpc("consume_photo_upload_quota", { p_phase: "reserve" });
+      if (error?.message?.includes("Upload rate limit reached")) return failure("Too many uploads. Please wait before uploading more files.", 429);
+      if (error) return failure("Upload limits could not be checked. Please retry later.", 503);
     }
     const cover = photos.find((photo) => photo.isCover);
     if ((action === "add_cover" && cover) || (["replace_cover", "remove_cover"].includes(action) && cover?.id !== photoId)) {

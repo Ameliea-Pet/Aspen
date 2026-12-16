@@ -43,7 +43,7 @@ export function DashboardOverview({ name, needsCover, overview }: {
         ))}
       </div>
 
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-stretch gap-5 xl:grid-cols-2">
         <BookingPanel title="Awaiting your response" bookings={overview.pending} empty="You’re all caught up. New booking requests will appear here." />
         <BookingPanel title="Next appointments" bookings={overview.upcoming} empty="No upcoming confirmed appointments. Confirmed bookings will appear here in date order." />
       </div>

@@ -17,11 +17,11 @@ export const outstanding = (
   i.status === "open"
     ? Math.round((i.amount_php - i.credited_php) * 100) / 100
     : 0;
-export function invoiceStatus(i: Invoice, pending = false) {
+export function invoiceStatus(i: Invoice, pending = false, today = manilaDate()) {
   if (i.status === "void") return "Voided";
   if (i.status === "paid") return "Paid";
   if (pending) return "Pending verification";
-  if (i.due_on < manilaDate()) return "Overdue";
+  if (i.due_on < today) return "Overdue";
   return i.credited_php > 0 ? "Partially paid" : "Open";
 }
 export function invoiceStatement(i: Invoice, payments: Payment[]) {

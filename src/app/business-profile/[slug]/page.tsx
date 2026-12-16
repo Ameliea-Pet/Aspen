@@ -2,10 +2,8 @@ import { notFound } from "next/navigation";
 import { BusinessProfile } from "@/features/business-profile/components/business-profile";
 import { getPublishedBusiness, getPublishedBusinessServices } from "@/features/tenancy/api/public-catalog";
 import { formatBusinessAddress } from "@/features/business-profile/location";
-export const revalidate = 60;
-
-// Generate public profiles on first visit. Authenticated booking routes stay dynamic.
-export function generateStaticParams() { return []; }
+// Saved/direct links must recheck public RLS, including billing holds.
+export const dynamic = "force-dynamic";
 export default async function BusinessProfileBySlugPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const business = await getPublishedBusiness(slug);

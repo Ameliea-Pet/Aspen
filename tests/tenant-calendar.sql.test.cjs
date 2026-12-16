@@ -2,11 +2,7 @@
 // Isolated PostgreSQL execution; never writes to a hosted Supabase project.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-if (!process.env.PGLITE_MODULE) {
-  console.log('SQL calendar checks skipped: set PGLITE_MODULE to a temporary PGlite installation.');
-  process.exit(0);
-}
-const { PGlite } = require(process.env.PGLITE_MODULE);
+const { PGlite } = require('@electric-sql/pglite');
 const read = (file) => fs.readFileSync(`supabase/migrations/${file}`, 'utf8');
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 (async () => {

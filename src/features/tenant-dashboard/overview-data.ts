@@ -12,6 +12,10 @@ export const getDashboardBusiness = cache(async () => {
 });
 
 export async function getDashboardOverview(businessId: string) {
+  const { data: business, error } = await getDashboardBusiness();
+  if (error || !business || business.id !== businessId) {
+    throw new Error("Business ownership could not be verified.");
+  }
   const db = await createSupabaseServerClient();
   const bookings = () => db.from("appointments")
     .select("id, service_name, pet_name, customer_name, starts_at", { count: "exact" })
