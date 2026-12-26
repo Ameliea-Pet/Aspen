@@ -45,6 +45,7 @@ function routeFixture({ authorized = true, photos = [], rpcError = null, validat
     return { data: null, error: rpcError };
   };
   const route = load('src/app/api/business-photos/route.ts', {
+    '@/server/rate-limit': { limitRequest: async () => null },
     'next/cache': { revalidateTag() {}, revalidatePath() {} },
     '@/lib/r2/client': { putR2Photo: async (...args) => writes.push(args), deleteR2Object: async (key) => deletes.push(key) },
     '@/features/business-photos/validate': {
@@ -84,6 +85,7 @@ function serviceRouteFixture({ authorized = true, storageError = null, metadataE
     };
   } };
   const route = load('src/app/api/service-photos/route.ts', {
+    '@/server/rate-limit': { limitRequest: async () => null },
     '@/features/business-photos/optimize': actualValidation ? load('src/features/business-photos/optimize.ts') : { optimizeBusinessImage: async (bytes, filename, contentType) => ({ bytes, contentType, extension: contentType === 'image/png' ? '.png' : contentType === 'image/jpeg' ? '.jpg' : '.webp', filename }) },
     'next/cache': { revalidateTag() {}, revalidatePath() {} },
     '@/lib/r2/client': { putR2Photo: async (...args) => { if (storageError) throw storageError; writes.push(args); }, deleteR2Object: async (key) => deletes.push(key), getR2PublicUrl: () => undefined, createR2DownloadUrl: async () => 'https://r2.test/photo' },
@@ -352,6 +354,11 @@ test('image endpoint resolves WebP objects uploaded before the metadata-key migr
 test('business hours save by weekday name rather than array position', async () => {
   let rows;
   const { saveBusinessHours } = load('src/features/tenancy/api/actions.ts', {
+    '@/server/rate-limit': { checkLimit: async (policy, actor) => {
+      assert.equal(policy, 'profile');
+      assert.equal(actor, 'owner');
+      return null;
+    } },
     'next/cache': { revalidateTag() {}, revalidatePath() {} }, '@/lib/r2/client': {},
     '@/server/auth/session': { isEmailVerified: (user) => Boolean(user.email_confirmed_at), getCurrentProfile: async () => ({ user: { id: 'owner', email_confirmed_at: 'confirmed' }, profile: { role: 'provider' } }) },
     '@/lib/supabase/server-client': { createSupabaseServerClient: async () => ({ from: () => ({ upsert: async (value) => { rows = value; return { error: null }; } }) }) },

@@ -1,3 +1,5 @@
+import { clientAddress, limitRequest } from "@/server/rate-limit";
+
 const PSGC_BASE_URL = "https://psgc.cloud/api/v2";
 
 type LocationItem = {
@@ -56,6 +58,8 @@ export async function GET(request: Request) {
     return Response.json({ error: "A valid location level and parent are required." }, { status: 400 });
   }
 
+  const blocked = await limitRequest("locations", clientAddress(request.headers));
+  if (blocked) return blocked;
   try {
     let response = await fetch(endpoint, {
       headers: { Accept: "application/json" },

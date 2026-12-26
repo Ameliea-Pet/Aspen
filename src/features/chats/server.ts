@@ -1,16 +1,18 @@
 import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 import { getCurrentProfile, isEmailVerified } from "@/server/auth/session";
+import { checkLimit } from "@/server/rate-limit";
 
 export class ChatError extends Error {
   constructor(
     message: string,
     public status = 400,
+    public retry?: number,
   ) {
     super(message);
   }
 }
-export async function chatClient() {
+export async function chatClient(read = false) {
   const current = await getCurrentProfile();
   if (!current || !isEmailVerified(current.user))
     throw new ChatError(
@@ -22,6 +24,10 @@ export async function chatClient() {
       "Messaging is available to customers and providers.",
       403,
     );
+  if (read) {
+    const denied = await checkLimit("read", current.user.id);
+    if (denied) throw new ChatError(denied.message, denied.status, denied.retry);
+  }
   return createSupabaseServerClient();
 }
 export function chatFailure(error: unknown) {

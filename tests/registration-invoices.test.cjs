@@ -25,6 +25,7 @@ test("invoice download uses the authenticated business and exports the issued ch
   const id = "67444bc5-c1ff-46cb-9a3c-6ffee13cad3d";
   let business = "some-other-business";
   const { GET } = load("src/app/api/billing/invoices/[id]/route.ts", {
+    "@/server/rate-limit": { limitRequest: async () => null },
     "@/features/tenant-dashboard/overview-data": {
       getDashboardBusiness: async () => ({ data: { id: business } }),
     },

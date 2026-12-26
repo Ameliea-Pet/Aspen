@@ -89,6 +89,7 @@ function fixture({ authorized = true, own = true, lostCommitResponse = false, qu
   };
   const validation = load('src/features/business-photos/validate.ts');
   const route=load('src/app/api/photo-uploads/route.ts', {
+    '@/server/rate-limit': { limitRequest: async () => null },
     '@/features/business-photos/validate': validation,
     '@/features/business-photos/optimize': load('src/features/business-photos/optimize.ts', { './validate': validation }),
     'next/cache': { revalidateTag() {}, revalidatePath() {} }, '@/lib/r2/client':r2,

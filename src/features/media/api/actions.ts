@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 import { getRequiredSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 import { getCurrentProfile } from "@/server/auth/session";
+import { checkLimit } from "@/server/rate-limit";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { validateBusinessImageUpload } from "@/features/business-photos/validate";
@@ -165,6 +166,8 @@ async function mapAsset(row: Record<string, unknown>): Promise<MediaAsset> {
 export async function getMediaUrl(assetId: string): Promise<ActionResult<{ url: string }>> {
   const owned = await getOwnedAsset(assetId);
   if (!owned || owned.data.status !== "active") return { ok: false, error: "Media asset not found or access denied." };
+  const denied = await checkLimit("document", owned.current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   const url = await createR2DownloadUrl(String(owned.data.object_key));
   return { ok: true, data: { url } };
 }

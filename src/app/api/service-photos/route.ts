@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { limitRequest } from "@/server/rate-limit";
 import { invalidatePublicCatalog } from "@/features/tenancy/api/catalog-invalidation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -51,6 +52,8 @@ export async function POST(request: Request) {
     if (!current?.user.email_confirmed_at || current.profile?.role !== "provider") {
       return failure("Sign in with the verified provider account that owns this service.", 403);
     }
+    const blocked = await limitRequest("photo", current.user.id);
+    if (blocked) return blocked;
     const supabase = await createSupabaseServerClient();
     const { data: service, error: serviceError } = await supabase.from("business_services")
       .select("id, businesses!inner(owner_id, slug)")

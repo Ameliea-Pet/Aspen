@@ -47,7 +47,7 @@ export function AuthDialog({
       <DialogContent
         className={
           compact
-            ? "!max-h-[calc(100dvh-2rem)] !max-w-md !overflow-hidden !p-5 sm:!max-h-[calc(100dvh-3rem)] sm:!p-6"
+            ? "!max-h-[calc(100dvh-2rem)] !max-w-md overflow-x-hidden [scrollbar-width:none] !p-5 sm:!max-h-[calc(100dvh-3rem)] sm:!p-6"
             : undefined
         }
       >
@@ -56,6 +56,7 @@ export function AuthDialog({
           <AmelieaLogo size={compact ? 40 : 56} className={compact ? "size-10" : "size-14"} />
         </DialogHeader>
         <AuthForm
+          key={mode}
           mode={mode}
           onForgotPassword={() => setMode("forgot")}
           onCreateAccount={() => setMode("signup")}

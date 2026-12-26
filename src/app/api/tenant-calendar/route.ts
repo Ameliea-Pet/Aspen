@@ -8,6 +8,8 @@ export async function GET(request: Request) {
     return Response.json(await loadCalendar(parsed.data), { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     const failure = calendarFailure(error);
-    return Response.json({ error: failure.error }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    if (failure.retry) headers.set("Retry-After", String(failure.retry));
+    return Response.json({ error: failure.error }, { status: failure.status, headers });
   }
 }

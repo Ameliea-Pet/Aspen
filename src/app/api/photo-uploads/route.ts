@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { limitRequest } from "@/server/rate-limit";
 import { optimizeBusinessImage } from "@/features/business-photos/optimize";
 import { NextResponse } from "next/server";
 import { invalidatePublicCatalog } from "@/features/tenancy/api/catalog-invalidation";
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
   try {
     const current = await getCurrentProfile();
     if (!current?.user.email_confirmed_at || current.profile?.role !== "provider") throw new UploadError("Sign in with a verified provider account.", 403);
+    const blocked = await limitRequest("photo", current.user.id);
+    if (blocked) return blocked;
     const supabase = await createSupabaseServerClient();
     const input = await readMetadata(request);
     if (input.operation === "cancel") {

@@ -188,6 +188,10 @@ export function AppointmentPage({
         .single();
 
       if (insertError || !data?.booking_reference) {
+        if (insertError?.code === "PT429") {
+          setError("You’ve reached the booking limit. Please wait up to 10 minutes before trying again.");
+          return;
+        }
         setError(
           "We could not save your appointment. Refresh the listing and check that the service is still available.",
         );

@@ -166,12 +166,15 @@ export function CustomerBookingsPage({ initialAppointments, loadError }: { initi
       const { data, error } = await getSupabaseBrowserClient().rpc("cancel_my_appointment", {
         p_appointment_id: selected.appointmentId,
       });
-      if (error) throw error;
+      if (error?.code === "PT429") {
+        toast({ title: "Cancellation limit reached", description: "Please wait up to 10 minutes before trying again.", variant: "destructive" });
+        return;
+      }
+      if (error || !data?.id) throw new Error("Cancellation unavailable");
       const updated = { ...selected, status: "Cancelled" as const };
       setAppointments((current) => current.map((item) => item.appointmentId === selected.appointmentId ? updated : item));
       setSelected(updated);
       toast({ title: "Appointment cancelled", description: "The provider has been notified.", variant: "success" });
-      void data;
     } catch {
       toast({ title: "Unable to cancel appointment", description: "Please try again or contact the provider.", variant: "destructive" });
     } finally {
