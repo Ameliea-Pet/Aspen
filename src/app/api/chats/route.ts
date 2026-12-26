@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     );
     if (!parsed.success) throw new ChatError("Invalid chat request.");
     const q = parsed.data;
-    const client = await chatClient();
+    const client = await chatClient(true);
     if (q.op === "inbox" || q.op === "detail") {
       if (q.op === "inbox" && Boolean(q.at) !== Boolean(q.id))
         throw new ChatError("Invalid inbox cursor.");
@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
     const failure = chatFailure(error);
     return NextResponse.json(
       { error: failure.message },
-      { status: failure.status, headers },
+      { status: failure.status, headers: failure.retry ? { ...headers, "Retry-After": String(failure.retry) } : headers },
     );
   }
 }

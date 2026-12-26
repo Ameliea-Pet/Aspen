@@ -117,6 +117,7 @@ test('range queries preserve multiple appointments, exclude other tenants and de
     }; return builder;
   }};
   const mocks={'@/lib/supabase/server-client':{createSupabaseServerClient:async()=>client},'@/server/auth/session':{getCurrentProfile:async()=>({user:{id:'owner'},profile:{role:'provider'}}),isEmailVerified:()=>true}};
+  mocks['@/server/rate-limit'] = { checkLimit: async () => null };
   const {loadCalendar}=load('src/features/tenant-calendar/server.ts',mocks);
   const range={businessId:bid,...dates.calendarRange('2026-11-20','day'),type:'all',status:'all'};
   let result=await loadCalendar(range);

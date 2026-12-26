@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { clientAddress, limitRequest } from "@/server/rate-limit";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 
@@ -17,6 +18,9 @@ export async function GET(request: Request) {
     limit: "5",
   });
 
+  const blocked = await limitRequest("geocode", clientAddress(request.headers))
+    ?? await limitRequest("nominatim", "global");
+  if (blocked) return blocked;
   try {
     const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
       headers: {

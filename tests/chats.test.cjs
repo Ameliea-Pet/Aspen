@@ -141,6 +141,7 @@ function fixture({
     },
   };
   const mocks = {
+    "@/server/rate-limit": { checkLimit: async () => null },
     "@/lib/supabase/server-client": {
       createSupabaseServerClient: async () => client,
     },

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { limitRequest } from "@/server/rate-limit";
 import { invalidatePublicCatalog } from "@/features/tenancy/api/catalog-invalidation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
   try {
     const owned = await ownedPhotoBusiness(businessId!);
     if (!owned) return failure("Sign in with the verified business owner account.", 403);
+    const blocked = await limitRequest("read", owned.ownerId);
+    if (blocked) return blocked;
     return NextResponse.json({ photos: await businessPhotos(owned.supabase, businessId!, owned.business.cover_photo_path) }, { headers: { "Cache-Control": "no-store" } });
   } catch { return failure("Unable to refresh the gallery. Your saved photos are retained.", 503); }
 }
@@ -54,6 +57,8 @@ export async function POST(request: Request) {
     const { businessId, action, photoId } = parsed.data;
     const owned = await ownedPhotoBusiness(businessId);
     if (!owned) return failure("Sign in with the verified provider account that owns this business.", 403);
+    const blocked = await limitRequest("photo", owned.ownerId);
+    if (blocked) return blocked;
     const { supabase, business } = owned;
     // Check replacement ownership before uploading any bytes.
     const photos = await businessPhotos(supabase, businessId, business.cover_photo_path);

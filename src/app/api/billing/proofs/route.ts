@@ -17,6 +17,7 @@ import {
 import { getSubscription } from "@/features/billing/api/queries";
 import { manilaDate } from "@/features/tenant-calendar/dates";
 import { revalidatePath } from "next/cache";
+import { limitRequest } from "@/server/rate-limit";
 
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -52,6 +53,8 @@ export async function POST(request: Request) {
     return fail("Choose a receipt file.", 400);
   if (Number(request.headers.get("content-length")) > bodyLimit)
     return fail("Choose a receipt up to 3 MiB.", 413);
+  const blocked = await limitRequest("proof", business.id);
+  if (blocked) return blocked;
   const db = await createSupabaseServerClient();
   const reservation = await db.rpc("begin_billing_upload", {
     p_business: business.id,
@@ -157,6 +160,8 @@ export async function GET(request: Request) {
     !["admin", "provider"].includes(current.profile?.role ?? "")
   )
     return fail("Receipt unavailable.", 404);
+  const blocked = await limitRequest("document", current.user.id);
+  if (blocked) return blocked;
   const db = await createSupabaseServerClient();
   const { data } = await db
     .from("tenant_payments")

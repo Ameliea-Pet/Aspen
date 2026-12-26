@@ -18,6 +18,7 @@ test("receipt endpoint validates bytes before private storage and binds the paym
   let user = { profile: { role: "provider" }, user: { id: "test-owner" } },
     allowed = true, legacy=false;
   const { POST, GET } = load("src/app/api/billing/proofs/route.ts", {
+    "@/server/rate-limit": { limitRequest: async () => null },
     "@/server/auth/session": {
       getCurrentProfile: async () => user,
       isEmailVerified: () => true,

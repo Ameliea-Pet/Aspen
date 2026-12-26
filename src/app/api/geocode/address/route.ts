@@ -1,3 +1,5 @@
+import { clientAddress, limitRequest } from "@/server/rate-limit";
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q")?.trim();
@@ -6,6 +8,9 @@ export async function GET(request: Request) {
     return Response.json({ error: "Enter a more complete street address." }, { status: 400 });
   }
 
+  const blocked = await limitRequest("geocode", clientAddress(request.headers))
+    ?? await limitRequest("nominatim", "global");
+  if (blocked) return blocked;
   try {
     const url = new URL("https://nominatim.openstreetmap.org/search");
     url.searchParams.set("q", `${query}, Philippines`);

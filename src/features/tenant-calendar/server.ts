@@ -5,9 +5,10 @@ import { getCurrentProfile, isEmailVerified } from "@/server/auth/session";
 import { calendarRangeSchema } from "./schemas";
 import type { CalendarData, CalendarEvent } from "./types";
 import { manilaDate } from "./dates";
+import { checkLimit } from "@/server/rate-limit";
 
 export class CalendarError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
+  constructor(message: string, public status = 400, public retry?: number) { super(message); }
 }
 
 export async function calendarAccess(businessId: string, write = false) {
@@ -20,6 +21,8 @@ export async function calendarAccess(businessId: string, write = false) {
   if (error) throw error;
   if (!business) throw new CalendarError("This business is not available to your account.", 403);
   if (!write) {
+    const denied = await checkLimit("read", current.user.id);
+    if (denied) throw new CalendarError(denied.message, denied.status, denied.retry);
     const entitlement = await supabase.rpc("billing_access", { p_business: businessId });
     if (entitlement.error) throw entitlement.error;
     if (!entitlement.data) throw new CalendarError("Renew your subscription to access the calendar.", 403);
@@ -32,9 +35,10 @@ export async function calendarAccess(businessId: string, write = false) {
   return { supabase, business };
 }
 
-export function calendarFailure(error: unknown) {
-  if (error instanceof CalendarError) return { error: error.message, status: error.status };
+export function calendarFailure(error: unknown): { error: string; status: number; retry?: number } {
+  if (error instanceof CalendarError) return { error: error.message, status: error.status, retry: error.retry };
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+  if (code === "PT429") return { error: "Too many calendar changes. Please wait and try again.", status: 429 };
   console.error("Tenant calendar operation failed", { code });
   if (["42P01", "42703", "PGRST204", "PGRST205"].includes(code)) {
     return { error: "Calendar setup is incomplete. Apply Supabase migration 0033_tenant_calendar.sql.", status: 503 };

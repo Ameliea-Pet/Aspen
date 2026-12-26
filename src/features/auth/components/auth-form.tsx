@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
 import { getEmailSuggestion } from "@/shared/schemas/contact.schema";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { siteKey, Turnstile } from "./turnstile";
 
 import {
   loginSchema,
@@ -35,6 +36,8 @@ function getAuthErrorMessage(error: unknown) {
   const authError = error as { code?: string; message?: string } | null;
   const code = authError?.code;
   const message = authError?.message ?? "";
+  if (code === "captcha_failed") return "Security check expired. Please verify again.";
+  if ((error as { status?: number } | null)?.status === 503) return "Sign-in is temporarily unavailable. Please try again shortly.";
 
   if (code === "over_email_send_rate_limit" || /email rate limit exceeded/i.test(message)) {
     return "Please wait a few minutes before requesting another email.";
@@ -90,6 +93,15 @@ export function AuthForm({
   const submitInFlight = useRef(false);
   const resendInFlight = useRef(false);
   const isForgotMode = mode === "forgot";
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [challenge, setChallenge] = useState(0);
+  const needsCheck = Boolean(siteKey) && mode !== "reset";
+  const verifying = needsCheck && !captchaToken;
+  const resetCheck = () => {
+    if (!needsCheck) return;
+    setCaptchaToken("");
+    setChallenge((value) => value + 1);
+  };
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -120,7 +132,7 @@ export function AuthForm({
       mode === "login"
         ? loginSchema.safeParse({ email: emailOverride ?? values.email, password: values.password })
         : mode === "signup"
-          ? signupSchema.safeParse(values)
+          ? signupSchema.safeParse({ ...values, email: emailOverride ?? values.email })
           : isForgotMode
             ? recoverySchema.safeParse({ email: emailOverride ?? values.email })
             : resetPasswordSchema.safeParse({
@@ -143,7 +155,7 @@ export function AuthForm({
   };
 
   const submitAuth = async (skipEmailSuggestion = false, emailOverride?: string) => {
-    if (submitInFlight.current) return;
+    if (submitInFlight.current || verifying) return;
     if (!validate(emailOverride)) return;
 
     if (!skipEmailSuggestion && mode !== "reset") {
@@ -163,8 +175,9 @@ export function AuthForm({
 
       if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({
-          email: values.email.trim(),
+          email: (emailOverride ?? values.email).trim(),
           password: values.password,
+          options: { captchaToken: captchaToken || undefined },
         });
         if (error) throw error;
 
@@ -185,9 +198,10 @@ export function AuthForm({
 
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
-          email: values.email.trim(),
+          email: (emailOverride ?? values.email).trim(),
           password: values.password,
           options: {
+            captchaToken: captchaToken || undefined,
             emailRedirectTo: getEmailVerificationRedirect(),
           },
         });
@@ -218,7 +232,8 @@ export function AuthForm({
       }
 
       if (isForgotMode) {
-        const { error } = await supabase.auth.resetPasswordForEmail(values.email.trim(), {
+        const { error } = await supabase.auth.resetPasswordForEmail((emailOverride ?? values.email).trim(), {
+          captchaToken: captchaToken || undefined,
           redirectTo: `${window.location.origin}/callback?next=/reset-password`,
         });
         if (error) throw error;
@@ -240,13 +255,14 @@ export function AuthForm({
     } catch (error) {
       setSubmitError(getAuthErrorMessage(error));
     } finally {
+      resetCheck();
       submitInFlight.current = false;
       setLoading(false);
     }
   };
 
   const resendVerificationEmail = async () => {
-    if (resendInFlight.current || resendCooldown > 0) return;
+    if (resendInFlight.current || resendCooldown > 0 || verifying) return;
 
     resendInFlight.current = true;
     setResendLoading(true);
@@ -257,6 +273,7 @@ export function AuthForm({
         type: "signup",
         email: values.email.trim(),
         options: {
+          captchaToken: captchaToken || undefined,
           emailRedirectTo: getEmailVerificationRedirect(),
         },
       });
@@ -267,6 +284,7 @@ export function AuthForm({
     } catch (error) {
       setResendError(getAuthErrorMessage(error));
     } finally {
+      resetCheck();
       resendInFlight.current = false;
       setResendLoading(false);
     }
@@ -312,6 +330,7 @@ export function AuthForm({
           <strong>{values.email}</strong>.
           Check your inbox or spam folder, then return here to sign in.
         </p>
+        {needsCheck && <Turnstile key={challenge} onToken={setCaptchaToken} />}
         {resendError && (
           <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-left text-sm text-red-700">
             {resendError}
@@ -321,14 +340,14 @@ export function AuthForm({
           type="button"
           variant="outline"
           onClick={() => void resendVerificationEmail()}
-          disabled={resendLoading || resendCooldown > 0}
+          disabled={resendLoading || resendCooldown > 0 || verifying}
           className="mt-5 w-full border-[#3c6355] text-[#3c6355] hover:bg-[#eef7f1]"
         >
           {resendLoading
             ? "Sending…"
             : resendCooldown > 0
               ? `Resend available in ${resendCooldown}s`
-              : "Resend verification email"}
+              : verifying ? "Checking security…" : "Resend verification email"}
         </Button>
         <Link href="/login" className="mt-5 inline-flex text-sm font-semibold text-[#3c6355] hover:underline">
           Back to sign in
@@ -469,8 +488,9 @@ export function AuthForm({
           </p>
         )}
 
-        <Button type="submit" disabled={loading} className="h-11 w-full bg-[#3c6355] text-white hover:bg-[#2f5044]">
-          {loading ? "Please wait…" : title}
+        {needsCheck && <Turnstile key={challenge} onToken={setCaptchaToken} />}
+        <Button type="submit" disabled={loading || verifying} className="h-11 w-full bg-[#3c6355] text-white hover:bg-[#2f5044]">
+          {loading ? "Please wait…" : verifying ? "Checking security…" : title}
         </Button>
 
         {isPasswordMode && (

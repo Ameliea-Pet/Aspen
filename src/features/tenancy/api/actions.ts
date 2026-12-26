@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 import { getCurrentProfile, isEmailVerified } from "@/server/auth/session";
+import { checkLimit } from "@/server/rate-limit";
 import { getServiceManagementAccess } from "../service-access";
 import { deleteR2Object } from "@/lib/r2/client";
 import { businessAmenitiesUpdateSchema, businessHoursUpdateSchema, businessProfileSchema, businessServiceSchema, businessServiceStatusSchema, providerApplicationSchema, type BusinessServiceInput } from "../schemas";
@@ -59,6 +60,7 @@ export async function submitProviderApplication(input: unknown): Promise<ActionR
     billing_details: value.billing,
   }).select("id").single();
   if (error) {
+    if (error.code === "PT429") return { ok: false, error: "Application limit reached. Please try again in an hour." };
     console.error("submitProviderApplication insert failed", {
       code: error.code,
     });
@@ -101,6 +103,7 @@ export async function saveBusinessProfile(input: unknown): Promise<ActionResult>
   const { data: business, error } = existing
     ? await supabase.from("businesses").update(businessPayload).eq("id", existing.id).select("id").single()
     : await supabase.from("businesses").insert(businessPayload).select("id").single();
+  if (error?.code === "PT429") return { ok: false, error: "Too many profile changes. Please wait up to 10 minutes." };
   if (error) return { ok: false, error: "Unable to save your business profile." };
   const [longitude, latitude] = value.locationDetails.coordinates ?? [null, null];
   const { error: locationError } = await supabase.from("business_locations").upsert({
@@ -165,6 +168,8 @@ export async function saveServicePhotoOrder(serviceId: string, assetIds: string[
   if (ownershipError || !service) return { ok: false, error: "You do not own this service." };
   const access = await getServiceManagementAccess(supabase, service.business_id, current.user.id);
   if (!access.allowed) return { ok: false, error: access.error };
+  const denied = await checkLimit("serviceMedia", current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   const { error } = await supabase.rpc("set_service_photo_order", {
     p_service_id: parsed.data.serviceId,
     p_ids: parsed.data.assetIds,
@@ -195,6 +200,7 @@ export async function setBusinessServiceStatus(input: unknown): Promise<ActionRe
   }
   const { data, error } = await supabase.from("business_services").update({ status: status.toLowerCase() })
     .eq("id", serviceId).eq("business_id", businessId).select("id").single();
+  if (error?.code === "PT429") return { ok: false, error: "Too many service changes. Please wait up to 10 minutes." };
   if (error) return { ok: false, error: "Unable to update the service status. Please try again." };
   revalidateServicePages();
   return { ok: true, id: String(data.id) };
@@ -216,6 +222,7 @@ export async function saveBusinessService(businessId: string, input: unknown): P
   const result = value.id
     ? await supabase.from("business_services").update(payload).eq("id", value.id).eq("business_id", businessId).select("id").single()
     : await supabase.from("business_services").insert(payload).select("id").single();
+  if (result.error?.code === "PT429") return { ok: false, error: "Too many service changes. Please wait up to 10 minutes." };
   if (result.error) return { ok: false, error: "Unable to save the service." };
   revalidateServicePages();
   return { ok: true, id: String(result.data.id) };
@@ -236,6 +243,8 @@ export async function deleteBusinessService(businessId: string, serviceId: strin
     .from("media_assets")
     .select("object_key")
     .eq("service_id", serviceId);
+  const denied = await checkLimit("serviceMedia", current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   try {
     await Promise.all((mediaAssets ?? []).map((asset) => deleteR2Object(String(asset.object_key))));
   } catch {
@@ -265,6 +274,8 @@ export async function deleteServiceMedia(serviceId: string, assetIds: string[]):
   if (!service) return { ok: false, error: "You do not own this service." };
   const access = await getServiceManagementAccess(supabase, service.business_id, current.user.id);
   if (!access.allowed) return { ok: false, error: access.error };
+  const denied = await checkLimit("serviceMedia", current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   const { data: assets } = await supabase
     .from("media_assets")
     .select("id, object_key")
@@ -290,6 +301,8 @@ export async function saveBusinessHours(businessId: string, input: unknown): Pro
   const current = await getCurrentProfile();
   if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const supabase = await createSupabaseServerClient();
+  const denied = await checkLimit("profile", current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const rows = parsed.data.hours.map((entry) => ({
     business_id: businessId,
@@ -311,6 +324,8 @@ export async function saveBusinessAmenities(businessId: string, input: unknown):
   const current = await getCurrentProfile();
   if (!current?.user || !current.profile || current.profile.role !== "provider") return { ok: false, error: "Provider access is required." };
   const supabase = await createSupabaseServerClient();
+  const denied = await checkLimit("profile", current.user.id);
+  if (denied) return { ok: false, error: denied.message };
   const { error: deleteError } = await supabase.from("business_amenities").delete().eq("business_id", businessId);
   if (deleteError) return { ok: false, error: "Unable to update amenities." };
   if (parsed.data.amenities.length) {

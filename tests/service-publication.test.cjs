@@ -60,6 +60,7 @@ function fixture({ current = { user: { id: 'owner', verified: true }, profile: {
     return builder;
   } };
   const actions = load('src/features/tenancy/api/actions.ts', {
+    '@/server/rate-limit': { checkLimit: async () => null },
     'next/cache': { revalidateTag: (...args) => expiredTags.push(args), revalidatePath: (...args) => invalidated.push(args) },
     '@/lib/supabase/server-client': { createSupabaseServerClient: async () => client },
     '@/server/auth/session': { getCurrentProfile: async () => current, isEmailVerified: (u) => u.verified },
