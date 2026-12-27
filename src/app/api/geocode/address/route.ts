@@ -23,7 +23,7 @@ export async function GET(request: Request) {
         Accept: "application/json",
         "User-Agent": "Ameliea local business registration address lookup",
     });
-    if (result.blocked) return result.blocked;
+    if ("blocked" in result) return result.blocked;
 
     const results = result.data as Array<{
       place_id: number;

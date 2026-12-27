@@ -19,7 +19,7 @@ async function lookup(key: string, headers: HeadersInit): Promise<Result> {
   return { data };
 }
 
-export async function geocode(url: URL | string, headers: HeadersInit) {
+export async function geocode(url: URL | string, headers: HeadersInit): Promise<Result> {
   const key = url.toString();
   const cached = recent.get(key);
   if (cached && cached.expires > Date.now()) return { data: cached.data };

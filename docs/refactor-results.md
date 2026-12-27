@@ -1,6 +1,6 @@
 # Ameliea refactor implementation and release notes
 
-Branch `dev/refactors` starts at `283adce`. The [original review](refactor-review.md) records the affected lines at that revision, the severity, causes, impacts and priorities. All five phases are represented below. This is a local change set for review. No merge, push, shared database changes or deployment were performed.
+Branch `dev/refactors` starts at `283adce`. The [original review](refactor-review.md) records the affected lines at that revision, the severity, causes, impacts and priorities. All five phases are represented below. The five phases are recorded in `32d8125`. Follow-up changes on `dev/refactors` cover a Linux build type check and the calendar header. No merge into `main`, hosted database changes or deployment were performed by the assistant.
 
 ## Changes by phase
 
@@ -34,12 +34,14 @@ Branch `dev/refactors` starts at `283adce`. The [original review](refactor-revie
 | `npm test` | 128 passed, 0 failed. Two browser-only cases were skipped here and ran in the dedicated suite. |
 | `npm run test:browser` | 36 passed, 0 skipped. Includes overlapping photo tests. |
 | `npm run build` | Passed with Next.js 16.4.6 and webpack. All 29 static pages generated. The build needs Google Fonts network access. |
+| Linux Docker build | Passed after explicitly narrowing the geocoding success and rate-limit response types. A read-only, network-disabled container confirmed the dummy public Turnstile key was embedded. The local test image is unsuitable for deployment. |
+| Calendar header | Removed the live status and zone line from the tenant dashboard. Verified the title, business context and New event button in Chrome at 375, 768 and 1,440 pixels. The realtime and polling logic is unchanged. |
 | Local production HTTP checks | 12 aliases redirected correctly, two obsolete public routes returned 404 and subscriptions returned 200. The removed admin cron placeholder is absent from the route manifest. The admin guard redirects guests to login before route resolution. |
 
 The main fixtures use local PostgreSQL via PGlite, mocked external services and isolated Chrome sessions. No customer or production tenant records were used.
 
 - Database tests run 0049 twice, reject duplicate pending applications, protect incomplete uploads, verify final approval, and check profile/location rollback, amenities replacement, owner isolation, cleanup enqueueing and notification privacy. The shared 0046 test uses fixture prerequisites for the external admin schema.
-- In the capped pagination fixture, 1,001 rows were retrieved in seven requests under a simulated 150-row cap. Failed later pages returned an error. Three simultaneous or repeated city lookups charged three caller checks and one upstream permit.
+- In the capped pagination fixture, 1,001 rows were retrieved in seven requests under a simulated 150-row cap. Failed later pages returned an error. A separate 1,001-card fixture matched every cover in 28 total reads. Batching 50 IDs reduced the largest comma-separated ID filter from 37,036 to 1,849 characters. The serialized fixture cards totaled 248,815 bytes. Three simultaneous or repeated city lookups charged three caller checks and one upstream permit.
 - Browser checks exercise a mobile and desktop Turnstile fixture, both chat roles, 26 skeleton layouts at four widths, dashboard states at five widths, photo caching and a keyboard-driven sheet with nested confirmation at 390, 768 and 1,366 pixels. The photo fixture measured zero repeat metadata or byte requests against one of each in its baseline. These measurements describe local fixtures only.
 - For browser reproduction, run `npm run build`, set `BROWSER_TOOLS` to a separate absolute `node_modules` directory with Playwright 1.66.1 and esbuild 0.28.2, and run `npm run test:browser`. Use Chrome on Windows or install Playwright Chromium on Linux. Set `CHAT_BROWSER_EXECUTABLE` for another local Chrome binary. The fast test command can skip browser-dependent checks.
 

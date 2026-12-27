@@ -26,7 +26,7 @@ export async function GET(request: Request) {
         "Accept-Language": "en",
         "User-Agent": "Ameliea city selector/1.0 (https://ameliea.com)",
     });
-    if (result.blocked) return result.blocked;
+    if ("blocked" in result) return result.blocked;
 
     return NextResponse.json(result.data);
   } catch {

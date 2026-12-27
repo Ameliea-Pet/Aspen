@@ -24,7 +24,7 @@ export function CalendarView({ businessId, businessName, initialDate }: { busine
   const [dialog, setDialog] = useState<{ event: CalendarEvent | null; date: string } | null>(null);
   const [message, setMessage] = useState("");
   const range = useMemo(() => calendarRange(anchor, mode), [anchor, mode]);
-  const { data, loading, error, live, refresh } = useCalendar(businessId, range.start, range.end);
+  const { data, loading, error, refresh } = useCalendar(businessId, range.start, range.end);
   const visible = useMemo(() => (data?.events ?? []).filter((event) => (type === "all" || event.type === type) && (status === "all" || event.status === status)), [data, type, status]);
   const conflicts = useMemo(() => conflictIds(data?.events ?? []), [data]);
   const today = manilaDate();
@@ -37,7 +37,7 @@ export function CalendarView({ businessId, businessName, initialDate }: { busine
   return <div className="min-w-0 space-y-6 bg-white">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-3xl font-bold tracking-tight">Calendar</h1><p className="mt-1 text-sm text-slate-500">Appointments and internal schedules for {businessName}.</p>
-        <p className="mt-2 flex items-center gap-2 text-xs text-slate-500"><span className={`size-1.5 rounded-full ${live ? "bg-emerald-600" : "bg-amber-500"}`} />{live ? "Live updates" : "Checking for updates every 30 seconds"} · Asia/Manila (GMT+8)</p></div>
+      </div>
       <Button className="bg-[#3c6355] text-white hover:bg-[#315246]" onClick={() => { setMessage(""); setDialog({ event: null, date: anchor }); }}><Plus className="size-4" /> New event</Button>
     </header>
 
