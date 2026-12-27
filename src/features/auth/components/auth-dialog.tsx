@@ -45,6 +45,7 @@ export function AuthDialog({
       className={compact ? "!overflow-hidden" : undefined}
     >
       <DialogContent
+        label={{ login: "Sign in", signup: "Create account", forgot: "Forgot password", reset: "Reset password" }[mode]}
         className={
           compact
             ? "!max-h-[calc(100dvh-2rem)] !max-w-md overflow-x-hidden [scrollbar-width:none] !p-5 sm:!max-h-[calc(100dvh-3rem)] sm:!p-6"

@@ -18,6 +18,7 @@ export type AppointmentRequest = {
   serviceName: string;
   appointmentDate: string;
   appointmentTime: string;
+  startsAt?: string;
   petName: string;
   petType: string;
   notes: string;

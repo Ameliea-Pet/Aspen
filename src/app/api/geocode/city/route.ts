@@ -1,3 +1,4 @@
+import { geocode } from "@/server/geocode";
 import { NextResponse } from "next/server";
 import { clientAddress, limitRequest } from "@/server/rate-limit";
 
@@ -18,27 +19,16 @@ export async function GET(request: Request) {
     limit: "5",
   });
 
-  const blocked = await limitRequest("geocode", clientAddress(request.headers))
-    ?? await limitRequest("nominatim", "global");
+  const blocked = await limitRequest("geocode", clientAddress(request.headers));
   if (blocked) return blocked;
   try {
-    const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
-      headers: {
+    const result = await geocode(`${NOMINATIM_URL}?${params.toString()}`, {
         "Accept-Language": "en",
         "User-Agent": "Ameliea city selector/1.0 (https://ameliea.com)",
-      },
-      signal: AbortSignal.timeout(8000),
-      next: { revalidate: 3600 },
     });
+    if (result.blocked) return result.blocked;
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { message: "The location service is temporarily unavailable." },
-        { status: 502 },
-      );
-    }
-
-    return NextResponse.json(await response.json());
+    return NextResponse.json(result.data);
   } catch {
     return NextResponse.json(
       { message: "The location service is temporarily unavailable." },

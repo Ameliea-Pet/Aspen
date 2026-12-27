@@ -84,7 +84,9 @@ export function ServicePhotoPicker({
             return (
               <div key={photo} className="min-w-0 overflow-hidden rounded-md border bg-white">
                 <div className="relative aspect-square bg-slate-100">
-                  <img
+                  {/* Blob previews must stay local to this browser. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img decoding="async"
                     src={photo}
                     alt={file?.name ?? (index === 0 ? "Cover photo" : `Service photo ${index + 1}`)}
                     className="size-full object-cover"

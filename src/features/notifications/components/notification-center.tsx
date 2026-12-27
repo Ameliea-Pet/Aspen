@@ -1,6 +1,7 @@
 "use client";
 
 import { IconTile } from "@/components/ui/icon-tile";
+import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { Bell, CalendarDays, CreditCard, MessageCircle, ShieldCheck, Star } from "lucide-react";
@@ -55,7 +56,11 @@ export function NotificationCenter({
   navigation?: ReactNode;
 }) {
   const [filter, setFilter] = useState<Filter>("All");
-  const [readIds, setReadIds] = useState(() => new Set(notifications.filter((item) => item.read).map((item) => item.id)));
+  const [saved, setSaved] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState(false);
+  const readIds = useMemo(() => new Set([
+    ...notifications.filter((item) => item.read).map((item) => item.id), ...saved,
+  ]), [notifications, saved]);
   const filters = audience === "customer" ? customerFilters : providerFilters;
   const unreadCount = notifications.filter((item) => !readIds.has(item.id)).length;
 
@@ -65,8 +70,28 @@ export function NotificationCenter({
     return item.kind === filter;
   }), [filter, notifications, readIds]);
 
-  const markRead = (id: string) => setReadIds((current) => new Set(current).add(id));
-  const markAllRead = () => setReadIds(new Set(notifications.map((item) => item.id)));
+  async function markRead(ids: string[]) {
+    const pending = ids.filter((id) => !readIds.has(id));
+    if (!pending.length) return;
+    setSaveError(false);
+    const optimistic = pending.slice();
+    setSaved((previous) => previous.concat(optimistic));
+    try {
+      const db = getSupabaseBrowserClient();
+      while (pending.length) {
+        const batch = pending.slice(0, 500);
+        const { error } = await db.rpc("acknowledge_notifications", {
+          p_keys: batch.map((id) => audience + ":" + id),
+        });
+        if (error) throw error;
+        pending.splice(0, batch.length);
+      }
+    } catch {
+      const failed = new Set(pending);
+      setSaved((previous) => previous.filter((id) => !failed.has(id)));
+      setSaveError(true);
+    }
+  }
 
   return (
     <>
@@ -77,15 +102,16 @@ export function NotificationCenter({
           <h1 className="mt-2 text-3xl font-bold text-[#3c6355]">Notifications</h1>
           <p className="mt-2 text-sm text-slate-500">{audience === "customer" ? "Stay up to date with your appointments and messages." : audience === "admin" ? "New payment receipts awaiting review." : "Your latest booking requests and billing updates."}</p>
         </div>
-        <Button type="button" variant="outline" onClick={markAllRead} disabled={!unreadCount}>Mark all as read</Button>
+        <Button type="button" variant="outline" onClick={() => void markRead(notifications.map((item) => item.id))} disabled={!unreadCount}>Mark all as read</Button>
       </div>
 
       <div className="mt-7 flex flex-wrap items-center gap-2">
+        {saveError && <p role="alert">Could not save read status. Please try again.</p>}
         {filters.map((item) => <Button key={item} type="button" variant="ghost" onClick={() => setFilter(item)} className={`rounded-full px-3 ${filter === item ? "bg-[#e8f5ef] text-[#3c6355]" : "text-slate-500 hover:bg-white"}`}>{item}{item === "Unread" && unreadCount > 0 ? <span className="ml-1 rounded-full bg-[#3c6355] px-1.5 text-[10px] text-white">{unreadCount}</span> : null}</Button>)}
       </div>
 
       <Card className="mt-5 overflow-hidden border-[#e1e5e2] bg-white p-0 shadow-none">
-        {visible.length ? <div className="divide-y divide-slate-100">{visible.map((notification) => <NotificationRow key={notification.id} notification={notification} audience={audience} read={readIds.has(notification.id)} onRead={() => markRead(notification.id)} />)}</div> : <EmptyState audience={audience} filter={filter} />}
+        {visible.length ? <div className="divide-y divide-slate-100">{visible.map((notification) => <NotificationRow key={notification.id} notification={notification} audience={audience} read={readIds.has(notification.id)} onRead={() => void markRead([notification.id])} />)}</div> : <EmptyState audience={audience} filter={filter} />}
       </Card>
     </>
   );

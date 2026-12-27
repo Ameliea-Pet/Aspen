@@ -1,4 +1,5 @@
 import {createSupabaseServerClient} from "@/lib/supabase/server-client";
+import { pageNumber } from "@/features/billing/api/queries";
 import Link from "next/link";
 import { reviewProviderApplication } from "@/features/admin/api/actions";
 import { getProviderApplications } from "@/features/admin/api/queries";
@@ -6,12 +7,13 @@ import { getProviderApplications } from "@/features/admin/api/queries";
 export default async function ProviderApplicationsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ error?: string; reviewed?: string }>;
+  searchParams?: Promise<{ error?: string; reviewed?: string; page?: string }>;
 }) {
-  const applications = await getProviderApplications();
+  const params = await searchParams;
+  const page = pageNumber(params?.page);
+  const { applications, more } = await getProviderApplications(page);
   const db=await createSupabaseServerClient();
   const {count}=await db.from("tenant_payments").select("id",{count:"exact",head:true}).eq("status","pending");
-  const params = await searchParams;
 
   return (
     <main className="min-h-screen bg-[#f7faf8] px-4 py-10 text-slate-900 sm:px-8">
@@ -70,6 +72,7 @@ export default async function ProviderApplicationsPage({
                 </div>
               </dl>
 
+              {application.status === "pending" && application.incomplete && <p role="status">Awaiting document uploads</p>}
               {application.status === "pending" && (
                 <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-end sm:justify-between">
                   <form action={reviewProviderApplication} className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl">
@@ -79,7 +82,7 @@ export default async function ProviderApplicationsPage({
                     <input id={`reason-${application.id}`} name="rejectionReason" required maxLength={1000} placeholder="Explain what the applicant should correct." className="h-10 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-[#3c6355] focus:ring-2 focus:ring-[#3c6355]/20" />
                     <button type="submit" className="w-fit rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Reject application</button>
                   </form>
-                  <form action={reviewProviderApplication}>
+                  {!application.incomplete && <form action={reviewProviderApplication}>
                     <input type="hidden" name="applicationId" value={application.id} />
                     <input type="hidden" name="decision" value="approved" />
                     {application.plan && <p className="mb-2 text-sm">Selected plan · {application.plan}</p>}
@@ -87,7 +90,7 @@ export default async function ProviderApplicationsPage({
                       <input required type="date" name="due" className="block rounded border px-3 py-2"/>
                     </label>}
                     <button type="submit" className="w-full rounded-lg bg-[#3c6355] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2f5044] sm:w-auto">Approve and create provider business</button>
-                  </form>
+                  </form>}
                 </div>
               )}
             </article>
@@ -95,6 +98,10 @@ export default async function ProviderApplicationsPage({
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">No provider applications have been submitted.</div>
           )}
         </div>
+        <nav aria-label="Application pages" className="mt-5 flex gap-4">
+          {page > 1 && <Link href={`?page=${page - 1}`}>Previous</Link>}
+          {more && <Link href={`?page=${page + 1}`}>Next</Link>}
+        </nav>
       </div>
     </main>
   );

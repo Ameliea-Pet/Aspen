@@ -22,6 +22,7 @@ export const appointmentRequestSchema = z.object({
   serviceName: z.string().trim().min(1),
   appointmentDate: z.string().date(),
   appointmentTime: z.string().trim().min(1),
+  startsAt: z.string().optional(),
   petName: z.string().trim().min(1),
   petType: z.string().trim().min(1),
   notes: z.string(),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { durationLabel } from "@/features/tenancy/duration";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -182,6 +183,8 @@ export function ServiceFormSheet({
       setError("Add a service name, description, and starting price.");
       return;
     }
+    const duration = durationLabel(draft.duration);
+    if (!duration) return setError("Enter minutes, hours or By appointment.");
     setError("");
     requestedStatus.current = status ?? requestedStatus.current ?? draft.status;
     void onSave({
@@ -189,7 +192,7 @@ export function ServiceFormSheet({
       title: draft.title.trim(),
       description: draft.description.trim(),
       price: draft.price.trim(),
-      duration: draft.duration.trim() || "By appointment",
+      duration,
       status: requestedStatus.current,
       photoFiles: draft.photos.map((photo) => photoFilesByPreview[photo]).filter(Boolean),
       photoFilePreviews: draft.photos.filter((photo) => Boolean(photoFilesByPreview[photo])),
@@ -287,7 +290,11 @@ export function ServiceFormSheet({
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => onPreview?.(draft)}>Preview</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => {
+              const duration = durationLabel(draft.duration);
+              if (!duration) return setError("Enter minutes, hours or By appointment.");
+              onPreview?.({ ...draft, duration });
+            }}>Preview</Button>
             <Button
               type="submit"
               disabled={busy}

@@ -1,6 +1,8 @@
 "use client";
 
 import { IconTile, type IconTone } from "@/components/ui/icon-tile";
+import { manilaDate, addDays } from "@/features/tenant-calendar/dates";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -35,7 +37,7 @@ import {
   appointmentStatusUpdateSchema,
 } from "../schemas";
 import { updateAppointmentStatus } from "../api/actions";
-import { getTenantAppointments, mapAppointmentRow } from "../api/queries";
+import { mapAppointmentRow } from "../api/queries";
 import type {
   AppointmentDateFilter,
   AppointmentRequest,
@@ -107,24 +109,12 @@ function formatDate(date: string) {
   });
 }
 
-function matchesDateFilter(
-  date: string,
-  filter: AppointmentDateFilter,
-  now = new Date(),
-) {
+function matchesDateFilter(date: string, filter: AppointmentDateFilter, today: string) {
   if (filter === "all") return true;
-
-  const appointmentDate = new Date(`${date}T12:00:00`);
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-
-  if (filter === "today") return appointmentDate.getTime() === today.getTime();
-  if (filter === "upcoming") return appointmentDate >= today;
-
-  const endOfWeek = new Date(today);
-  endOfWeek.setDate(today.getDate() + (7 - today.getDay()));
-  endOfWeek.setHours(23, 59, 59, 999);
-  return appointmentDate >= today && appointmentDate <= endOfWeek;
+  if (filter === "today") return date === today;
+  if (filter === "upcoming") return date >= today;
+  const day = new Date(today + "T00:00:00Z").getUTCDay();
+  return date >= today && date <= addDays(today, (7 - day) % 7);
 }
 
 export function AppointmentManagementPage({
@@ -134,11 +124,17 @@ export function AppointmentManagementPage({
   initialAppointments: AppointmentRequest[];
   businessId: string;
 }) {
-  const [appointments, setAppointments] = useState(() =>
-    getTenantAppointments(initialAppointments, businessId),
-  );
-  const [selected, setSelected] = useState<AppointmentRequest | null>(null);
-  const [pendingReject, setPendingReject] = useState<AppointmentRequest | null>(null);
+  const router = useRouter();
+  const [appointments, setAppointments] = useState(initialAppointments);
+  const [snapshot, setSnapshot] = useState(initialAppointments);
+  if (snapshot !== initialAppointments) {
+    setAppointments(initialAppointments);
+    setSnapshot(initialAppointments);
+  }
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const selected = appointments.find((item) => item.appointmentId === selectedId);
+  const pendingReject = appointments.find((item) => item.appointmentId === rejectId && item.status === "Pending");
   const [rejectionReason, setRejectionReason] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<AppointmentStatusFilter>("All");
@@ -149,19 +145,22 @@ export function AppointmentManagementPage({
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
     const receive = ({ new: row }: { new: Record<string, unknown> }) => {
-      const [appointment] = getTenantAppointments([mapAppointmentRow(row)], businessId);
-      if (!appointment) return;
+      const appointment = mapAppointmentRow(row);
+      if (!appointment || appointment.businessId !== businessId) return;
       setAppointments((current) => [...current.filter((item) => item.appointmentId !== appointment.appointmentId), appointment]
         .sort((a, b) => a.appointmentDate.localeCompare(b.appointmentDate)));
-      setSelected((current) => current?.appointmentId === appointment.appointmentId ? appointment : current);
-      setPendingReject((current) => current?.appointmentId === appointment.appointmentId ? appointment : current);
     };
+    let subscribed = false;
     const channel = supabase.channel(`appointment-inbox:${businessId}:${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "appointments", filter: `business_id=eq.${businessId}` }, receive)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "appointments", filter: `business_id=eq.${businessId}` }, receive)
-      .subscribe();
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED") return;
+        if (subscribed) router.refresh();
+        subscribed = true;
+      });
     return () => { void supabase.removeChannel(channel); };
-  }, [businessId]);
+  }, [businessId, router]);
 
   const counts = useMemo(
     () => ({
@@ -177,6 +176,7 @@ export function AppointmentManagementPage({
   );
 
   const visibleAppointments = useMemo(() => {
+    const today = manilaDate();
     const normalizedQuery = query.trim().toLowerCase();
     return appointments.filter((appointment) => {
       const matchesStatus =
@@ -188,7 +188,7 @@ export function AppointmentManagementPage({
       return (
         matchesStatus &&
         matchesSearch &&
-        matchesDateFilter(appointment.appointmentDate, dateFilter)
+        matchesDateFilter(appointment.appointmentDate, dateFilter, today)
       );
     });
   }, [appointments, dateFilter, query, statusFilter]);
@@ -253,9 +253,6 @@ export function AppointmentManagementPage({
         item.appointmentId === appointment.appointmentId ? result.appointment : item,
       ),
     );
-    setSelected((current) =>
-      current?.appointmentId === appointment.appointmentId ? result.appointment : current,
-    );
     toast({
       title: status === "Confirmed" ? "Appointment confirmed" : "Appointment rejected",
       description: `${appointment.customerName}'s request was updated successfully.`,
@@ -273,14 +270,14 @@ export function AppointmentManagementPage({
   const openReject = (appointment: AppointmentRequest) => {
     if (appointment.status !== "Pending") return;
     setRejectionReason("");
-    setPendingReject(appointment);
+    setRejectId(appointment.appointmentId);
   };
 
   const reject = () => {
     if (!pendingReject || pendingReject.status !== "Pending") return;
     void updateStatus(pendingReject, "Rejected", rejectionReason.trim()).then((updated) => {
       if (updated) {
-      setPendingReject(null);
+      setRejectId(null);
       setRejectionReason("");
       }
     });
@@ -357,7 +354,7 @@ export function AppointmentManagementPage({
               >
                 <button
                   type="button"
-                  onClick={() => setSelected(appointment)}
+                  onClick={() => setSelectedId(appointment.appointmentId)}
                   className="min-w-0 text-left"
                 >
                   <div className="flex flex-wrap items-center gap-3">
@@ -379,7 +376,7 @@ export function AppointmentManagementPage({
                   )}
                 </button>
                 <div className="flex flex-wrap gap-2 lg:justify-end">
-                  <Button type="button" variant="outline" onClick={() => setSelected(appointment)}>
+                  <Button type="button" variant="outline" onClick={() => setSelectedId(appointment.appointmentId)}>
                     View details
                   </Button>
                   {appointment.status === "Pending" && (
@@ -425,8 +422,8 @@ export function AppointmentManagementPage({
         />
       </Card>
 
-      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
-        <SheetContent title="Appointment details" onClose={() => setSelected(null)}>
+      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && setSelectedId(null)}>
+        <SheetContent title="Appointment details" onClose={() => setSelectedId(null)}>
           {selected && (
             <div className="flex h-full flex-col">
               <div className="space-y-5 overflow-y-auto p-5">
@@ -478,7 +475,7 @@ export function AppointmentManagementPage({
         </SheetContent>
       </Sheet>
 
-      <AlertDialog open={Boolean(pendingReject)} onOpenChange={(open) => !open && setPendingReject(null)}>
+      <AlertDialog open={Boolean(pendingReject)} onOpenChange={(open) => !open && setRejectId(null)}>
         <AlertDialogHeader>
           <AlertDialogTitle>Reject appointment?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -497,7 +494,7 @@ export function AppointmentManagementPage({
           />
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => setPendingReject(null)}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel onClick={() => setRejectId(null)}>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={reject}>Reject appointment</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialog>

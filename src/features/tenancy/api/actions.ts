@@ -7,7 +7,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 import { getCurrentProfile, isEmailVerified } from "@/server/auth/session";
 import { checkLimit } from "@/server/rate-limit";
 import { getServiceManagementAccess } from "../service-access";
-import { deleteR2Object } from "@/lib/r2/client";
+import { durationMinutes } from "../duration";
+import { retryServiceCleanup } from "./photo-cleanup";
 import { businessAmenitiesUpdateSchema, businessHoursUpdateSchema, businessProfileSchema, businessServiceSchema, businessServiceStatusSchema, providerApplicationSchema, type BusinessServiceInput } from "../schemas";
 
 type ActionResult = { ok: true; id: string } | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
@@ -16,9 +17,6 @@ function validationError(result: { error: { flatten: () => { fieldErrors: Record
   return { ok: false, error: "Please correct the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
 }
 
-function slugify(value: string) {
-  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "business";
-}
 
 export async function submitProviderApplication(input: unknown): Promise<ActionResult> {
   const parsed = providerApplicationSchema.safeParse(input);
@@ -32,16 +30,18 @@ export async function submitProviderApplication(input: unknown): Promise<ActionR
   }
 
   const supabase = await createSupabaseServerClient();
-  const { data: existingBusiness } = await supabase
+  const { data: existingBusiness, error: businessError } = await supabase
     .from("businesses")
     .select("id")
     .eq("owner_id", current.user.id)
     .limit(1)
     .maybeSingle();
+  if (businessError) return { ok: false, error: "Could not verify your business. Please retry." };
   if (existingBusiness) {
     return { ok: false, error: "This account already has a registered business." };
   }
-  const { data: pending } = await supabase.from("provider_applications").select("id").eq("applicant_id", current.user.id).eq("status", "pending").maybeSingle();
+  const { data: pending, error: pendingError } = await supabase.from("provider_applications").select("id").eq("applicant_id", current.user.id).eq("status", "pending").maybeSingle();
+  if (pendingError) return { ok: false, error: "Could not verify your application. Please retry." };
   if (pending) return { ok: false, error: "You already have a provider application under review." };
 
   const value = parsed.data;
@@ -85,43 +85,12 @@ export async function saveBusinessProfile(input: unknown): Promise<ActionResult>
   if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const value = parsed.data;
   const supabase = await createSupabaseServerClient();
-  const { data: existing } = await supabase.from("businesses").select("id, slug").eq("owner_id", current.user.id).limit(1).maybeSingle();
-  let slug = existing?.slug ?? slugify(value.businessName);
-  if (!existing) {
-    const { data: duplicate } = await supabase.from("businesses").select("id").eq("slug", slug).maybeSingle();
-    if (duplicate) slug = `${slug}-${current.user.id.slice(0, 8)}`;
-  }
-  const businessPayload = {
-    owner_id: current.user.id,
-    slug,
-    name: value.businessName,
-    provider_type: value.providerType,
-    description: value.businessDescription,
-    years_experience: value.yearsExperience,
-    facebook_page: value.facebookPage || null,
-  };
-  const { data: business, error } = existing
-    ? await supabase.from("businesses").update(businessPayload).eq("id", existing.id).select("id").single()
-    : await supabase.from("businesses").insert(businessPayload).select("id").single();
+  const { data: id, error } = await supabase.rpc("save_provider_profile", { p_profile: value });
   if (error?.code === "PT429") return { ok: false, error: "Too many profile changes. Please wait up to 10 minutes." };
-  if (error) return { ok: false, error: "Unable to save your business profile." };
-  const [longitude, latitude] = value.locationDetails.coordinates ?? [null, null];
-  const { error: locationError } = await supabase.from("business_locations").upsert({
-    business_id: business.id,
-    province: value.locationDetails.province,
-    city_municipality: value.locationDetails.cityMunicipality,
-    barangay: value.locationDetails.barangay,
-    street_address: value.locationDetails.streetAddress,
-    landmark: value.locationDetails.landmark,
-    additional_details: value.locationDetails.additionalDetails,
-    longitude,
-    latitude,
-  });
+  if (error || !id) return { ok: false, error: "Unable to save your business and location. Please retry." };
   invalidatePublicCatalog();
-  if (locationError) return { ok: false, error: "Business saved, but the location could not be saved." };
   revalidatePath("/tenant-dashboard/profile");
-  revalidatePath(`/business-profile/${slug}`);
-  return { ok: true, id: String(business.id) };
+  return { ok: true, id: String(id) };
 }
 
 function parsePrice(value: string) {
@@ -129,21 +98,10 @@ function parsePrice(value: string) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function parseDuration(value: string) {
-  const parsed = Number(value.match(/\d+/)?.[0] ?? "");
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
 function revalidateServicePages() {
   revalidatePath("/tenant-dashboard/services");
   invalidatePublicCatalog();
   revalidatePath("/tenant-dashboard/profile");
-  revalidatePath("/");
-  revalidatePath("/wishlist");
-  revalidatePath("/search");
-  revalidatePath("/[category]/[city]", "page");
-  revalidatePath("/b/[slug]", "layout");
-  revalidatePath("/business-profile/[slug]", "layout");
 }
 
 const servicePhotoOrderSchema = z.object({
@@ -218,7 +176,7 @@ export async function saveBusinessService(businessId: string, input: unknown): P
   const supabase = await createSupabaseServerClient();
   const access = await getServiceManagementAccess(supabase, businessId, current.user.id);
   if (!access.allowed) return { ok: false, error: access.error };
-  const payload = { business_id: businessId, category: value.category, title: value.title, description: value.description, starting_price: parsePrice(value.price), duration_minutes: parseDuration(value.duration), status: value.status.toLowerCase() };
+  const payload = { business_id: businessId, category: value.category, title: value.title, description: value.description, starting_price: parsePrice(value.price), duration_minutes: durationMinutes(value.duration), status: value.status.toLowerCase() };
   const result = value.id
     ? await supabase.from("business_services").update(payload).eq("id", value.id).eq("business_id", businessId).select("id").single()
     : await supabase.from("business_services").insert(payload).select("id").single();
@@ -229,29 +187,24 @@ export async function saveBusinessService(businessId: string, input: unknown): P
 }
 
 export async function deleteBusinessService(businessId: string, serviceId: string): Promise<ActionResult> {
+  if (!businessServiceStatusSchema.pick({ businessId: true, serviceId: true }).safeParse({ businessId, serviceId }).success) {
+    return { ok: false, error: "Choose a valid service." };
+  }
   const current = await getCurrentProfile();
   if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const supabase = await createSupabaseServerClient();
-  // Authorize before deleting R2 files: public media may be readable by other
-  // providers, but read access must never grant storage deletion privileges.
   const access = await getServiceManagementAccess(supabase, businessId, current.user.id);
   if (!access.allowed) return { ok: false, error: access.error };
   const { data: service } = await supabase.from("business_services").select("id")
     .eq("id", serviceId).eq("business_id", businessId).maybeSingle();
   if (!service) return { ok: false, error: "This service was not found in your business." };
-  const { data: mediaAssets } = await supabase
-    .from("media_assets")
-    .select("object_key")
-    .eq("service_id", serviceId);
   const denied = await checkLimit("serviceMedia", current.user.id);
   if (denied) return { ok: false, error: denied.message };
-  try {
-    await Promise.all((mediaAssets ?? []).map((asset) => deleteR2Object(String(asset.object_key))));
-  } catch {
-    return { ok: false, error: "The service photos could not be removed from storage." };
-  }
-  const { error } = await supabase.from("business_services").delete().eq("id", serviceId).eq("business_id", businessId);
+  const { error } = await supabase.rpc("remove_provider_service_media", {
+    p_business: businessId, p_service: serviceId, p_assets: null,
+  });
   if (error) return { ok: false, error: "Unable to delete the service." };
+  await retryServiceCleanup(current.user.id);
   revalidateServicePages();
   return { ok: true, id: serviceId };
 }
@@ -276,21 +229,11 @@ export async function deleteServiceMedia(serviceId: string, assetIds: string[]):
   if (!access.allowed) return { ok: false, error: access.error };
   const denied = await checkLimit("serviceMedia", current.user.id);
   if (denied) return { ok: false, error: denied.message };
-  const { data: assets } = await supabase
-    .from("media_assets")
-    .select("id, object_key")
-    .in("id", assetIds)
-    .eq("service_id", serviceId)
-    .eq("category", "service_photo");
-  try {
-    await Promise.all((assets ?? []).map((asset) => deleteR2Object(String(asset.object_key))));
-    if (assets?.length) {
-      const { error } = await supabase.from("media_assets").delete().in("id", assets.map((asset) => asset.id));
-      if (error) throw error;
-    }
-  } catch {
-    return { ok: false, error: "One or more service photos could not be removed." };
-  }
+  const { error } = await supabase.rpc("remove_provider_service_media", {
+    p_business: service.business_id, p_service: serviceId, p_assets: [...new Set(assetIds)],
+  });
+  if (error) return { ok: false, error: "Service photos could not be removed. Refresh and retry." };
+  await retryServiceCleanup(current.user.id);
   revalidateServicePages();
   return { ok: true, id: serviceId };
 }
@@ -322,24 +265,14 @@ export async function saveBusinessAmenities(businessId: string, input: unknown):
   const parsed = businessAmenitiesUpdateSchema.safeParse(input);
   if (!parsed.success) return validationError(parsed);
   const current = await getCurrentProfile();
-  if (!current?.user || !current.profile || current.profile.role !== "provider") return { ok: false, error: "Provider access is required." };
+  if (!current?.user || !current.profile || current.profile.role !== "provider" || !isEmailVerified(current.user)) return { ok: false, error: "Provider access is required." };
   const supabase = await createSupabaseServerClient();
   const denied = await checkLimit("profile", current.user.id);
   if (denied) return { ok: false, error: denied.message };
-  const { error: deleteError } = await supabase.from("business_amenities").delete().eq("business_id", businessId);
-  if (deleteError) return { ok: false, error: "Unable to update amenities." };
-  if (parsed.data.amenities.length) {
-    const { error } = await supabase.from("business_amenities").insert(parsed.data.amenities.map((amenity) => ({
-      business_id: businessId,
-      amenity_id: amenity.id,
-      label: amenity.label,
-      is_custom: Boolean(amenity.custom),
-    })));
-    if (error) {
-      invalidatePublicCatalog();
-      return { ok: false, error: "Unable to update amenities." };
-    }
-  }
+  const { error } = await supabase.rpc("replace_provider_amenities", {
+    p_business: businessId, p_items: parsed.data.amenities,
+  });
+  if (error) return { ok: false, error: "Unable to update amenities." };
   invalidatePublicCatalog();
   revalidatePath("/tenant-dashboard/profile");
   return { ok: true, id: businessId };

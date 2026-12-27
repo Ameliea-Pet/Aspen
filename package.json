@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test --test-concurrency=2 \"tests/*.test.cjs\"",
+    "test:browser": "node tests/run-browser.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -40,5 +41,5 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
   },
-  "packageManager": "pnpm@12.5.1"
+  "packageManager": "pnpm@12.10.0"
 }

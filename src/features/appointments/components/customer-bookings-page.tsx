@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { appointmentStart, isUpcoming } from "../schedule";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -52,10 +53,6 @@ function formatDate(date: string) {
       });
 }
 
-function isUpcoming(appointment: AppointmentRequest) {
-  if (appointment.status === "Cancelled" || appointment.status === "Rejected") return false;
-  return new Date(`${appointment.appointmentDate}T23:59:59`).getTime() >= Date.now();
-}
 
 function StatusBadge({ status }: { status: AppointmentStatus }) {
   const { icon: Icon, className } = statusMeta[status];
@@ -134,30 +131,50 @@ function InfoRow({ label, value, icon: Icon }: { label: string; value: string; i
   );
 }
 
-export function CustomerBookingsPage({ initialAppointments, loadError }: { initialAppointments: AppointmentRequest[]; loadError?: string }) {
+export function CustomerBookingsPage({ initialAppointments, loadError, asOf }: { initialAppointments: AppointmentRequest[]; loadError?: string; asOf: number }) {
   const [appointments, setAppointments] = useState(initialAppointments);
   const [filter, setFilter] = useState<BookingFilter>("all");
-  const [selected, setSelected] = useState<AppointmentRequest | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = appointments.find((item) => item.appointmentId === selectedId);
   const [cancelling, setCancelling] = useState(false);
 
+  const [now, setNow] = useState(asOf);
+  const [snapshot, setSnapshot] = useState(initialAppointments);
+  if (snapshot !== initialAppointments) {
+    setSnapshot(initialAppointments);
+    setAppointments(initialAppointments);
+    setNow(asOf);
+  }
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const next = appointments.reduce((earliest, item) =>
+      isUpcoming(item, now) ? Math.min(earliest, appointmentStart(item)) : earliest, Infinity);
+    const timer = Number.isFinite(next)
+      ? window.setTimeout(refresh, Math.min(2_147_483_647, Math.max(1, next - Date.now()))) : undefined;
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [appointments, now]);
   const visibleAppointments = useMemo(() => {
     return [...appointments]
-      .sort((a, b) => `${a.appointmentDate} ${a.appointmentTime}`.localeCompare(`${b.appointmentDate} ${b.appointmentTime}`))
+      .sort((a, b) => appointmentStart(a) - appointmentStart(b))
       .filter((appointment) => {
         if (filter === "all") return true;
-        if (filter === "upcoming") return isUpcoming(appointment);
+        if (filter === "upcoming") return isUpcoming(appointment, now);
         if (filter === "pending") return appointment.status === "Pending";
         if (filter === "completed") return appointment.status === "Completed";
         return appointment.status === "Cancelled" || appointment.status === "Rejected";
       });
-  }, [appointments, filter]);
+  }, [appointments, filter, now]);
 
   const counts = useMemo(() => ({
     all: appointments.length,
-    upcoming: appointments.filter(isUpcoming).length,
+    upcoming: appointments.filter((item) => isUpcoming(item, now)).length,
     pending: appointments.filter(({ status }) => status === "Pending").length,
     completed: appointments.filter(({ status }) => status === "Completed").length,
-  }), [appointments]);
+  }), [appointments, now]);
 
   const cancelAppointment = async () => {
     if (!selected || cancelling || !["Pending", "Confirmed"].includes(selected.status)) return;
@@ -173,7 +190,6 @@ export function CustomerBookingsPage({ initialAppointments, loadError }: { initi
       if (error || !data?.id) throw new Error("Cancellation unavailable");
       const updated = { ...selected, status: "Cancelled" as const };
       setAppointments((current) => current.map((item) => item.appointmentId === selected.appointmentId ? updated : item));
-      setSelected(updated);
       toast({ title: "Appointment cancelled", description: "The provider has been notified.", variant: "success" });
     } catch {
       toast({ title: "Unable to cancel appointment", description: "Please try again or contact the provider.", variant: "destructive" });
@@ -195,7 +211,7 @@ export function CustomerBookingsPage({ initialAppointments, loadError }: { initi
               [counts.upcoming, "Upcoming"],
               [counts.pending, "Awaiting reply"],
               [counts.completed, "Completed"],
-            ].map(([value, label]) => <div key={label} className="rounded-xl border border-[#e1e5e2] bg-white px-3 py-3 text-center"><strong className="block text-xl text-[#3c6355]">{value}</strong><span className="mt-1 block text-[11px] text-slate-500">{label}</span></div>)}
+            ].map(([value, label]) => <div key={label} className="rounded-xl border border-[#e1e5e2] bg-white px-3 py-3 text-center"><strong className="block text-xl text-[#3c6355]">{loadError ? "—" : value}</strong><span className="mt-1 block text-[11px] text-slate-500">{label}</span></div>)}
           </div>
         </div>
 
@@ -209,10 +225,11 @@ export function CustomerBookingsPage({ initialAppointments, loadError }: { initi
           </Select>
         </div>
 
-        {loadError ? (
-          <div role="alert" className="mt-6 rounded-2xl border border-red-100 bg-red-50 px-6 py-12 text-center text-sm text-red-700"><AlertCircle className="mx-auto size-9" /><h2 className="mt-4 font-semibold">Unable to load bookings</h2><p className="mt-2">{loadError}</p></div>
-        ) : visibleAppointments.length ? (
-          <div className="mt-6 grid gap-4 lg:grid-cols-2">{visibleAppointments.map((appointment) => <BookingCard key={appointment.appointmentId} appointment={appointment} onOpen={() => setSelected(appointment)} />)}</div>
+        {loadError && (
+          <div role="alert" className="mt-6 rounded-2xl border border-red-100 bg-red-50 px-6 py-12 text-center text-sm text-red-700"><AlertCircle className="mx-auto size-9" /><h2 className="mt-4 font-semibold">{appointments.length ? "Some bookings are unavailable" : "Unable to load bookings"}</h2><p className="mt-2">{loadError}</p></div>
+        )}
+        {loadError && !appointments.length ? null : visibleAppointments.length ? (
+          <div className="mt-6 grid gap-4 lg:grid-cols-2">{visibleAppointments.map((appointment) => <BookingCard key={appointment.appointmentId} appointment={appointment} onOpen={() => setSelectedId(appointment.appointmentId)} />)}</div>
         ) : appointments.length ? (
           <div className="mt-6 rounded-2xl border border-dashed border-[#d8e0db] bg-white px-6 py-14 text-center"><AlertCircle className="mx-auto size-9 text-[#3c6355]" /><h2 className="mt-4 text-lg font-semibold">No bookings in this view</h2><p className="mt-2 text-sm text-slate-500">Try another filter to find a different appointment.</p></div>
         ) : (
@@ -220,8 +237,8 @@ export function CustomerBookingsPage({ initialAppointments, loadError }: { initi
         )}
       </section>
 
-      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
-        <SheetContent title="Booking details" onClose={() => setSelected(null)}>
+      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && setSelectedId(null)}>
+        <SheetContent title="Booking details" onClose={() => setSelectedId(null)}>
           {selected && <div className="flex h-full flex-col"><div className="space-y-6 overflow-y-auto p-5 sm:p-6"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#c5714e]">{selected.bookingReference || selected.appointmentId}</p><div className="mt-2 flex flex-wrap items-center gap-3"><h2 className="text-2xl font-bold">{selected.businessName || "Pet service provider"}</h2><StatusBadge status={selected.status} /></div><p className="mt-1 text-sm text-slate-500">{selected.serviceName}</p></div><BookingTimeline status={selected.status} /><div className="grid gap-3"><InfoRow icon={CalendarDays} label="Appointment" value={`${formatDate(selected.appointmentDate)} · ${selected.appointmentTime}`} /><InfoRow icon={PawPrint} label="Pet" value={`${selected.petName} · ${selected.petType}`} /><InfoRow icon={AlertCircle} label="Booking reference" value={selected.bookingReference || selected.appointmentId} /></div><div><h3 className="font-semibold">What happens next?</h3><p className="mt-2 text-sm leading-6 text-slate-600">{selected.status === "Pending" ? "Your request is waiting for the provider to confirm the schedule." : selected.status === "Confirmed" ? "Your appointment is confirmed. Keep this reference handy when you visit." : selected.status === "Completed" ? "This appointment is complete. Thank you for using Ameliea." : selected.rejectionReason || "This appointment is no longer active."}</p></div>{selected.notes && <div><h3 className="font-semibold">Your notes</h3><p className="mt-2 rounded-xl border border-slate-200 p-4 text-sm leading-6 text-slate-600">{selected.notes}</p></div>}</div>{["Pending", "Confirmed"].includes(selected.status) && <div className="mt-auto border-t bg-white p-5"><Button type="button" variant="outline" onClick={() => void cancelAppointment()} disabled={cancelling} className="w-full border-red-200 text-red-700 hover:bg-red-50">{cancelling ? "Cancelling…" : "Cancel appointment"}</Button></div>}</div>}
         </SheetContent>
       </Sheet>

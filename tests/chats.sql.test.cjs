@@ -264,6 +264,7 @@ const read = (file) => fs.readFileSync(`supabase/migrations/${file}`, "utf8");
       ]),
       /24 hours/,
     );
+    await require("./refactor-checks.cjs")({ db, as, businesses, uid, read });
     await as(uid(1));
     await db.query("update businesses set status='archived' where id=$1", [
       businesses[0].id,

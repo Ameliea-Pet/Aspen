@@ -4,10 +4,7 @@ import { IconTile } from "@/components/ui/icon-tile";
 import { useMemo, useRef, useState } from "react";
 import {
   BarChart3,
-  CalendarCheck,
   Eye,
-  Heart,
-  MessageCircle,
   Pencil,
   Plus,
   Power,
@@ -21,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { ServiceFormSheet, type ServiceDraft } from "./service-form-sheet";
 import type { UploadStatus } from "./service-photo-picker";
 import { ServicePreviewSheet } from "./service-preview-sheet";
-import type { ServiceAnalytics, ServiceItem } from "../types";
+import type { ServiceItem } from "../types";
 import { deleteBusinessService, deleteServiceMedia, saveBusinessService, saveServicePhotoOrder, setBusinessServiceStatus } from "@/features/tenancy/api/actions";
 import { serviceStatusLabel } from "../service-status";
 import { cancelPhotoUpload, uploadServicePhoto } from "@/features/business-photos/upload-client";
@@ -30,7 +27,6 @@ import type { MediaAsset } from "@/features/media/types";
 import { serviceSaveInput } from "../service-save-input";
 
 type StatusFilter = "All" | ServiceItem["status"];
-const emptyAnalytics: ServiceAnalytics = { views: 0, favorites: 0, inquiries: 0, bookings: 0 };
 
 function statusClass(status: ServiceItem["status"]) {
   return status === "Active"
@@ -38,28 +34,6 @@ function statusClass(status: ServiceItem["status"]) {
     : status === "Draft"
       ? "bg-sky-50 text-sky-700"
       : "bg-orange-50 text-orange-700";
-}
-
-function Metric({
-  icon: Icon,
-  label,
-  value,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: number;
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Icon className="size-4 shrink-0 text-[#3c6355]" aria-hidden="true" />
-      <div className="min-w-0">
-        <strong className="block text-sm leading-5">{value}</strong>
-        <span className="block truncate text-[10px] uppercase tracking-wide text-slate-500">
-          {label}
-        </span>
-      </div>
-    </div>
-  );
 }
 
 function SummaryCard({
@@ -89,19 +63,16 @@ function SummaryCard({
 
 export function ServicesView({
   initialServices,
-  initialAnalytics = {},
   businessId,
   canManage = false,
   accessMessage = "",
 }: {
   initialServices: ServiceItem[];
-  initialAnalytics?: Record<string, ServiceAnalytics>;
   businessId?: string;
   canManage?: boolean;
   accessMessage?: string;
 }) {
   const [items, setItems] = useState(initialServices);
-  const [analytics, setAnalytics] = useState(initialAnalytics);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceItem | null>(null);
   const [previewing, setPreviewing] = useState<ServiceItem | null>(null);
@@ -180,23 +151,6 @@ export function ServicesView({
       Paused: items.filter((service) => service.status === "Paused").length,
     }),
     [items],
-  );
-
-  const totals = useMemo(
-    () =>
-      items.reduce(
-        (result, service) => {
-          const metrics = analytics[service.id] ?? emptyAnalytics;
-          return {
-            views: result.views + metrics.views,
-            favorites: result.favorites + metrics.favorites,
-            inquiries: result.inquiries + metrics.inquiries,
-            bookings: result.bookings + metrics.bookings,
-          };
-        },
-        { ...emptyAnalytics },
-      ),
-    [analytics, items],
   );
 
   const visibleItems = useMemo(() => {
@@ -317,7 +271,6 @@ export function ServicesView({
       setItems((current) => current.some((service) => service.id === serviceId)
         ? current.map((service) => service.id === serviceId ? saved : service)
         : [...current, saved]);
-      setAnalytics((current) => ({ ...current, [serviceId]: current[serviceId] ?? emptyAnalytics }));
       return photoAssetIds.filter((id): id is string => Boolean(id));
     };
     const persistedAssetIds = updateSavedItem(true);
@@ -364,11 +317,6 @@ export function ServicesView({
       return;
     }
     setItems((current) => current.filter((service) => service.id !== id));
-    setAnalytics((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
     setPendingDelete(null);
     setSuccessMessage("Service deleted.");
   };
@@ -423,9 +371,9 @@ export function ServicesView({
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard icon={BarChart3} label="Total listings" value={counts.All} detail={`${counts.Active} published`} />
-        <SummaryCard icon={Eye} label="Total views" value={totals.views} detail="Across your listings" />
-        <SummaryCard icon={MessageCircle} label="Inquiries" value={totals.inquiries} detail="Account-owned inquiries" />
-        <SummaryCard icon={CalendarCheck} label="Bookings" value={totals.bookings} detail="Across your listings" />
+        <SummaryCard icon={Power} label="Published" value={counts.Active} detail="Active listings" />
+        <SummaryCard icon={Pencil} label="Drafts" value={counts.Draft} detail="In progress" />
+        <SummaryCard icon={BarChart3} label="Unpublished" value={counts.Paused} detail="Hidden listings" />
       </div>
 
       <Card className="overflow-hidden bg-white p-0 shadow-none">
@@ -459,13 +407,14 @@ export function ServicesView({
         <div className="divide-y divide-slate-200">
           {visibleItems.length ? (
             visibleItems.map((service) => {
-              const metrics = analytics[service.id] ?? emptyAnalytics;
               return (
-                <article key={service.id} className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(250px,.8fr)_auto] lg:items-center">
+                <article key={service.id} className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                   <div className="flex min-w-0 gap-4">
                     <div className="size-28 shrink-0 overflow-hidden rounded-xl bg-[#eef5f1]">
                       {service.photos?.[0] ? (
-                        <img src={service.photos[0]} alt="" className="size-full object-cover" />
+                        // Preserve the original image URL and its access and cache policy.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img loading="lazy" decoding="async" src={service.photos[0]} alt="" className="size-full object-cover" />
                       ) : (
                         <div className="grid size-full place-items-center text-3xl font-bold text-[#3c6355]">
                           {service.title.charAt(0)}
@@ -483,12 +432,6 @@ export function ServicesView({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl bg-emerald-50/60 p-4 sm:grid-cols-4 lg:grid-cols-2">
-                    <Metric icon={Eye} label="Views" value={metrics.views} />
-                    <Metric icon={Heart} label="Favorites" value={metrics.favorites} />
-                    <Metric icon={MessageCircle} label="Inquiries" value={metrics.inquiries} />
-                    <Metric icon={CalendarCheck} label="Bookings" value={metrics.bookings} />
-                  </div>
 
                   <div className="flex flex-wrap gap-2 lg:flex-col">
                     <Button type="button" variant="outline" onClick={() => setPreviewing(service)} className="flex-1 lg:flex-none">

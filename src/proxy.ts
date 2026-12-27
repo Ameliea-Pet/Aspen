@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const protectedRoutes = ["/tenant-dashboard", "/dashoard", "/admin"];
+const protectedRoutes = ["/tenant-dashboard", "/admin"];
 
 function isProtectedPath(pathname: string) {
   return protectedRoutes.some(
@@ -37,7 +37,7 @@ export async function proxy(request: NextRequest) {
   });
 
   const {
-    data: { user },
+    data: { user }, error: authError,
   } = await supabase.auth.getUser();
   response.headers.set("Cache-Control", "private, no-store");
   function redirectWithSession(url: URL) {
@@ -47,6 +47,14 @@ export async function proxy(request: NextRequest) {
     return redirect;
   }
 
+  const unavailable = () => {
+    const result = new NextResponse("Account checks are temporarily unavailable. Please refresh to retry.", {
+      status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "15" },
+    });
+    for (const cookie of response.cookies.getAll()) result.cookies.set(cookie);
+    return result;
+  };
+  if (authError && (authError.status === 429 || (authError.status ?? 0) >= 500 || authError.name === "AuthRetryableFetchError")) return unavailable();
   if (!user) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", request.nextUrl.pathname);
@@ -60,15 +68,15 @@ export async function proxy(request: NextRequest) {
     return redirectWithSession(loginUrl);
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role")
     .eq("id", user.id)
     .maybeSingle();
+  if (profileError) return unavailable();
   const isAdminRoute = request.nextUrl.pathname.startsWith("/admin");
   const isProviderRoute =
-    request.nextUrl.pathname.startsWith("/tenant-dashboard") ||
-    request.nextUrl.pathname.startsWith("/dashoard");
+    request.nextUrl.pathname.startsWith("/tenant-dashboard");
   const hasRequiredRole = isAdminRoute
     ? profile?.role === "admin"
     : isProviderRoute && profile?.role === "provider";
@@ -81,5 +89,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/tenant-dashboard/:path*", "/dashoard/:path*", "/admin/:path*"],
+  matcher: ["/tenant-dashboard/:path*", "/admin/:path*"],
 };

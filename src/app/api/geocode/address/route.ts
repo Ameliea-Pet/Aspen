@@ -1,3 +1,4 @@
+import { geocode } from "@/server/geocode";
 import { clientAddress, limitRequest } from "@/server/rate-limit";
 
 export async function GET(request: Request) {
@@ -8,8 +9,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Enter a more complete street address." }, { status: 400 });
   }
 
-  const blocked = await limitRequest("geocode", clientAddress(request.headers))
-    ?? await limitRequest("nominatim", "global");
+  const blocked = await limitRequest("geocode", clientAddress(request.headers));
   if (blocked) return blocked;
   try {
     const url = new URL("https://nominatim.openstreetmap.org/search");
@@ -19,20 +19,13 @@ export async function GET(request: Request) {
     url.searchParams.set("limit", "5");
     url.searchParams.set("countrycodes", "ph");
 
-    const response = await fetch(url, {
-      headers: {
+    const result = await geocode(url, {
         Accept: "application/json",
         "User-Agent": "Ameliea local business registration address lookup",
-      },
-      signal: AbortSignal.timeout(8000),
-      next: { revalidate: 3600 },
     });
+    if (result.blocked) return result.blocked;
 
-    if (!response.ok) {
-      return Response.json({ error: "Address search is temporarily unavailable." }, { status: response.status });
-    }
-
-    const results = (await response.json()) as Array<{
+    const results = result.data as Array<{
       place_id: number;
       display_name: string;
       lat: string;
