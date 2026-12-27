@@ -8,7 +8,7 @@ function database(tables = {}) {
   return { from(table) {
     let rows = [...(tables[table] ?? [])];
     const builder = {
-      select() { return this; }, order() { return this; }, limit(n) { rows = rows.slice(0, n); return this; },
+      select() { return this; }, order() { return this; }, range(start, end) { rows = rows.slice(start, end + 1); return this; }, limit(n) { rows = rows.slice(0, n); return this; },
       eq(key, value) { rows = rows.filter((row) => row[key] === value); return this; }, gte() { return this; },
       in(key, values) { rows = rows.filter((row) => values.includes(row[key])); return this; },
       async maybeSingle() { return { data: rows[0] ?? null, error: null }; },
@@ -319,7 +319,7 @@ test('empty public database returns no mock businesses; query failures propagate
   const mocks = { '@/lib/r2/client': {}, '@/server/auth/guard': {}, '@/server/auth/session': {} };
   const empty = load('src/features/tenancy/api/queries.ts', { ...mocks, '@/lib/supabase/server-client': { createSupabasePublicClient: async () => database() } });
   assert.deepEqual(await empty.getPublishedBusinessCards(), []);
-  const failure = database(); failure.from = () => ({ select() { return this; }, eq() { return this; }, async order() { return { data: null, error: { code: 'failure' } }; } });
+  const failure = database(); failure.from = () => ({ select() { return this; }, eq() { return this; }, order() { return this; }, async range() { return { data: null, error: { code: 'failure' } }; } });
   const failed = load('src/features/tenancy/api/queries.ts', { ...mocks, '@/lib/supabase/server-client': { createSupabasePublicClient: async () => failure } });
   await assert.rejects(failed.getPublishedBusinessCards(), /Unable to load businesses/);
 });

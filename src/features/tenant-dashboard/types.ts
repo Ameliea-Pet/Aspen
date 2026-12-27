@@ -5,13 +5,6 @@ export type DashboardNavItem = {
   group: "overview" | "business" | "inbox" | "account";
 };
 
-export type ServiceAnalytics = {
-  views: number;
-  favorites: number;
-  inquiries: number;
-  bookings: number;
-};
-
 export type {
   BusinessService as ServiceItem,
   BusinessServiceStatus as ServiceStatus,

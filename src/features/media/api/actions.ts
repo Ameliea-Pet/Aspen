@@ -175,6 +175,7 @@ export async function getMediaUrl(assetId: string): Promise<ActionResult<{ url: 
 export async function deleteMediaAsset(assetId: string): Promise<ActionResult<{ id: string }>> {
   const owned = await getOwnedAsset(assetId);
   if (!owned) return { ok: false, error: "Media asset not found or access denied." };
+  if (owned.data.category === "service_photo") return { ok: false, error: "Use the Services photo manager." };
   if (["business_cover", "business_gallery"].includes(owned.data.category)) return { ok: false, error: "Use the Business photos manager." };
   try {
     await deleteR2Object(String(owned.data.object_key));
@@ -213,6 +214,7 @@ export async function linkApplicationMedia(applicationId: string, assetIds: stri
   if (readError || !assets || assets.length !== new Set(assetIds).size) {
     return { ok: false, error: "Application files could not be verified." } as const;
   }
-  const { error } = await supabase.from("provider_applications").update({ identity_documents: assets }).eq("id", applicationId);
+  const { error } = await supabase.from("provider_applications").update({ identity_documents: assets })
+    .eq("id", applicationId).eq("applicant_id", current.user.id).eq("status", "pending").select("id").single();
   return error ? { ok: false, error: "Application files could not be linked." } as const : { ok: true } as const;
 }

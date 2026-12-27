@@ -8,7 +8,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 export function ProviderAuthGuard({ children, fallback }: { children: ReactNode; fallback?: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [status, setStatus] = useState<"loading" | "authenticated" | "signed-out" | "unverified">("loading");
+  const [status, setStatus] = useState<"unavailable" | "authenticated" | "signed-out" | "unverified">("authenticated");
 
   useEffect(() => {
     let active = true;
@@ -17,14 +17,10 @@ export function ProviderAuthGuard({ children, fallback }: { children: ReactNode;
     Promise.resolve()
       .then(() => getSupabaseBrowserClient())
       .then((supabase) => {
-        supabase.auth.getUser().then(({ data }) => {
-          if (!active) return;
-          if (!data.user) setStatus("signed-out");
-          else setStatus(data.user.email_confirmed_at ? "authenticated" : "unverified");
-        }).catch(() => {
-          if (active) setStatus("signed-out");
-        });
-        const subscription = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        // The server has already verified this request. Listen for later changes.
+        const subscription = supabase.auth.onAuthStateChange((event, session) => {
+          if (event === "INITIAL_SESSION") return;
           if (!active) return;
           if (!session?.user) setStatus("signed-out");
           else setStatus(session.user.email_confirmed_at ? "authenticated" : "unverified");
@@ -32,7 +28,7 @@ export function ProviderAuthGuard({ children, fallback }: { children: ReactNode;
         unsubscribe = () => subscription.data.subscription.unsubscribe();
       })
       .catch(() => {
-        if (active) setStatus("signed-out");
+        if (active) setStatus("unavailable");
       });
 
     return () => {
@@ -50,6 +46,7 @@ export function ProviderAuthGuard({ children, fallback }: { children: ReactNode;
     }
   }, [pathname, router, status]);
 
+  if (status === "unavailable") return <p role="alert">Session unavailable. <a className="underline" href={pathname}>Retry</a></p>;
   if (status !== "authenticated") {
     if (fallback) return fallback;
     return (

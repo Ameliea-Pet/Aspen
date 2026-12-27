@@ -90,7 +90,6 @@ function ProofForm({
   const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const inFlight = useRef(false);
   const busy = progress !== null;
   const fields = {
@@ -109,36 +108,6 @@ function ProofForm({
   useEffect(() => {
     if (preview) return () => URL.revokeObjectURL(preview);
   }, [preview]);
-  useEffect(() => {
-    const dialog = form.current?.closest('[role="dialog"]');
-    const radio =
-      form.current?.querySelector<HTMLInputElement>("input:checked");
-    radio?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !inFlight.current) {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key !== "Tab" || !dialog) return;
-      const elements = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          "button:enabled,a[href],input:enabled:not([hidden])",
-        ),
-      ).filter((el) => el.getClientRects().length);
-      const first = elements[0],
-        last = elements.at(-1);
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last?.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [close]);
   function choose(files: FileList | null) {
     if (!files?.length || inFlight.current) return;
     if (files.length !== 1 || !validReceiptFile(files[0])) {
@@ -187,9 +156,9 @@ function ProofForm({
     if (!inFlight.current) close();
   };
   return (
-    <Sheet open onOpenChange={cancel} label="Submit proof of payment">
+    <Sheet open onOpenChange={cancel}>
       <SheetContent title="Submit proof of payment" onClose={cancel}>
-        <form ref={form} onSubmit={submit} className="space-y-5 p-5">
+        <form onSubmit={submit} className="space-y-5 p-5">
           <section className="space-y-1 rounded-lg bg-slate-50 p-4 text-sm">
             <strong>
               {invoiceNumber(invoice)} · {invoice.plan}

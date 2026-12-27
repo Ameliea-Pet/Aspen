@@ -14,7 +14,7 @@ test("Turnstile gates email actions, supports retries and refreshes tokens on mo
       import {AuthDialog} from "./src/features/auth/components/auth-dialog";
       createRoot(document.querySelector("main")).render(<AuthDialog open initialMode="signup" onOpenChange={()=>{}}/>);`},
     platform:"browser", bundle:true, write:false, jsx:"automatic",
-    define:{ "process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY":'"fixture"',
+    define:{ "process.env": "{}", "process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY":'"fixture"',
       "process.env.NEXT_PUBLIC_SUPABASE_URL":'"https://example.test"', "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY":'"public"'},
   });
   const root = ".next/static/css";

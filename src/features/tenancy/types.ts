@@ -33,9 +33,12 @@ export type TenancyService = {
   duration: string;
   status: "Active" | "Draft" | "Paused";
   photos: string[];
+  photoAssetIds: Array<string | null>;
 };
 
 export type ProviderApplicationSummary = {
+  needsLink: boolean;
+  documents: { label: string; name: string; assetId: string | null }[];
   id: string;
   status: "pending" | "approved" | "rejected" | "withdrawn";
   businessId: string | null;

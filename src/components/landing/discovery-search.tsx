@@ -81,10 +81,16 @@ export function CityCombobox({
     (option) => option.toLowerCase() === normalizedSearch,
   );
 
+  const lookup = useRef<AbortController | null>(null);
+  useEffect(() => () => lookup.current?.abort(), []);
+
   const validateCustomCity = async () => {
     const query = search.trim();
     if (!query || hasExactPredefinedCity) return;
 
+    lookup.current?.abort();
+    const controller = new AbortController();
+    lookup.current = controller;
     setIsValidating(true);
     setValidationError("");
     setCustomResults([]);
@@ -92,11 +98,13 @@ export function CityCombobox({
     try {
       const response = await fetch(
         `/api/geocode/city?q=${encodeURIComponent(query)}`,
+        { signal: controller.signal },
       );
 
       if (!response.ok) throw new Error("Location service unavailable");
 
       const results = (await response.json()) as NominatimResult[];
+      if (controller.signal.aborted) return;
       const validResults = results
         .map(toCitySearchResult)
         .filter((result): result is CitySearchResult => Boolean(result));
@@ -107,14 +115,17 @@ export function CityCombobox({
         setCustomResults(validResults);
       }
     } catch {
+      if (controller.signal.aborted) return;
       setValidationError("We could not verify this city right now. Please try again.");
     } finally {
-      setIsValidating(false);
+      if (!controller.signal.aborted) setIsValidating(false);
     }
   };
 
   const selectCity = (value: string, coordinates?: [number, number]) => {
     onCityChange(value, coordinates);
+    lookup.current?.abort();
+    setIsValidating(false);
     setSearch(value === "All Cities" ? "" : value);
     setCustomResults([]);
     setValidationError("");
@@ -135,6 +146,8 @@ export function CityCombobox({
         <Input
           value={search}
           onChange={(event) => {
+            lookup.current?.abort();
+            setIsValidating(false);
             setSearch(event.target.value);
             setCustomResults([]);
             setValidationError("");
@@ -143,6 +156,8 @@ export function CityCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
+              lookup.current?.abort();
+              setIsValidating(false);
               setSearch(city === "All Cities" ? "" : city);
               setOpen(false);
             }

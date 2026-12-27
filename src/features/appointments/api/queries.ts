@@ -1,10 +1,10 @@
 import { appointmentRequestSchema } from "../schemas";
 import type { AppointmentRequest } from "../types";
 
-export function mapAppointmentRow(row: Record<string, unknown>): AppointmentRequest {
-  return {
+export function mapAppointmentRow(row: Record<string, unknown>): AppointmentRequest | null {
+  const result = appointmentRequestSchema.safeParse({
     appointmentId: String(row.id ?? ""),
-    bookingReference: String(row.booking_reference ?? ""),
+    bookingReference: row.booking_reference || undefined,
     businessId: String(row.business_id ?? ""),
     businessName: String(row.business_name ?? "Business provider"),
     serviceId: String(row.service_id ?? ""),
@@ -18,20 +18,9 @@ export function mapAppointmentRow(row: Record<string, unknown>): AppointmentRequ
     petName: String(row.pet_name ?? ""),
     petType: String(row.pet_type ?? ""),
     notes: String(row.notes ?? ""),
-    status: row.status as AppointmentRequest["status"],
+    status: row.status,
+    startsAt: row.starts_at ?? undefined,
     rejectionReason: row.rejection_reason ? String(row.rejection_reason) : undefined,
-  };
-}
-
-export function getTenantAppointments(
-  requests: AppointmentRequest[],
-  businessId: string,
-): AppointmentRequest[] {
-  return requests.reduce<AppointmentRequest[]>((validRequests, request) => {
-    const parsed = appointmentRequestSchema.safeParse(request);
-    if (parsed.success && parsed.data.businessId === businessId) {
-      validRequests.push(parsed.data);
-    }
-    return validRequests;
-  }, []);
+  });
+  return result.success ? result.data : null;
 }

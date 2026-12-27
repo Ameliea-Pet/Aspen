@@ -14,9 +14,10 @@ export function ServicePhotoCarousel({
   const [index, setIndex] = useState(0);
   const [startX, setStartX] = useState<number | null>(null);
   const hasPhotos = photos.length > 0;
+  const activeIndex = index < photos.length ? index : 0;
   const move = (direction: -1 | 1) =>
     setIndex(
-      (current) => (current + direction + photos.length) % photos.length,
+      (activeIndex + direction + photos.length) % photos.length,
     );
   const touchStart = (event: TouchEvent<HTMLDivElement>) =>
     setStartX(event.touches[0]?.clientX ?? null);
@@ -34,8 +35,10 @@ export function ServicePhotoCarousel({
       onTouchEnd={touchEnd}
     >
       {hasPhotos ? (
-        <img
-          src={photos[index]}
+        // Preserve the original image URL and its access and cache policy.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img decoding="async"
+          src={photos[activeIndex]}
           alt={title}
           className="size-full object-cover"
         />
@@ -72,9 +75,9 @@ export function ServicePhotoCarousel({
                 key={photo}
                 type="button"
                 aria-label={`Show photo ${photoIndex + 1}`}
-                aria-current={photoIndex === index}
+                aria-current={photoIndex === activeIndex}
                 onClick={() => setIndex(photoIndex)}
-                className={`size-1.5 rounded-full ${photoIndex === index ? "bg-white" : "bg-white/50"}`}
+                className={`size-1.5 rounded-full ${photoIndex === activeIndex ? "bg-white" : "bg-white/50"}`}
               />
             ))}
           </div>

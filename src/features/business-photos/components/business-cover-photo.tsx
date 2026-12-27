@@ -68,7 +68,7 @@ export function BusinessCoverPhoto({ businessName, controller }: {
         <progress aria-label="Cover photo upload progress" value={progress} max={100} className="h-2 w-full accent-[#3c6355]" />
       </div>}
       <Dialog open={removing} onOpenChange={(open) => { if (!busy) setRemoving(open); }}>
-        <DialogContent><DialogHeader><h2 className="text-lg font-semibold">Remove the cover photo?</h2><p className="mt-2 text-sm text-slate-500">This photo will be deleted. Your business initials will appear in its place. Other gallery photos will remain available.</p></DialogHeader>
+        <DialogContent label="Remove the cover photo?"><DialogHeader><h2 className="text-lg font-semibold">Remove the cover photo?</h2><p className="mt-2 text-sm text-slate-500">This photo will be deleted. Your business initials will appear in its place. Other gallery photos will remain available.</p></DialogHeader>
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(false)}>Cancel</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => void run(async () => {
             if (cover) await mutate("remove_cover", cover.id);
             setRemoving(false);

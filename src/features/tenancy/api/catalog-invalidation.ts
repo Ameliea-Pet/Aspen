@@ -1,7 +1,8 @@
 import "server-only";
-import { revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 
-export const CATALOG_TAG = "public-business-catalog";
 export function invalidatePublicCatalog() {
-  revalidateTag(CATALOG_TAG, { expire: 0 });
+  revalidatePath("/");
+  revalidatePath("/wishlist");
+  revalidatePath("/business-profile/[slug]", "layout");
 }

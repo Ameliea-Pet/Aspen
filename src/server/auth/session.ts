@@ -7,9 +7,12 @@ import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 export const getCurrentUser = cache(async function getCurrentUser() {
   const supabase = await createSupabaseServerClient();
   const {
-    data: { user },
+    data: { user }, error,
   } = await supabase.auth.getUser();
 
+  if (error && (error.status === 429 || (error.status ?? 0) >= 500 || error.name === "AuthRetryableFetchError")) {
+    throw new Error("Session verification temporarily unavailable.");
+  }
   return user;
 });
 
@@ -23,11 +26,12 @@ export const getCurrentProfile = cache(async function getCurrentProfile() {
   if (!user) return null;
 
   const supabase = await createSupabaseServerClient();
-  const { data: profile } = await supabase
+  const { data: profile, error } = await supabase
     .from("profiles")
     .select("id, email, display_name, role, avatar_url")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (error) throw new Error("Profile lookup temporarily unavailable.");
   return profile ? { user, profile } : { user, profile: null };
 });

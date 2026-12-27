@@ -1,4 +1,6 @@
 import "server-only";
+import { groupByKey, readPages } from "@/lib/supabase/pages";
+import { documentProgress } from "../application-documents";
 
 import { createSupabaseServerClient, createSupabasePublicClient } from "@/lib/supabase/server-client";
 import { requireRole } from "@/server/auth/guard";
@@ -58,17 +60,19 @@ function mapBusiness(row: Record<string, unknown>): TenancyBusiness {
 }
 
 async function getActiveMedia(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, column: "business_id" | "service_id", ids: string[]) {
-  if (!ids.length) return [];
-  const { data, error } = await supabase
-    .from("media_assets")
-    .select("id, business_id, service_id, category, object_key, visibility, display_order, created_at")
-    .in(column, ids)
-    .eq("status", "active").eq("visibility", "public");
-  if (error) throw new Error("Unable to load business media.");
-  return (data ?? []).map((asset) => ({
-    ...asset,
-    url: `/api/business-photos/${asset.id}`,
-  }));
+  const media = [];
+  for (let index = 0; index < ids.length; index += 50) {
+    const batch = ids.slice(index, index + 50);
+    const { data, error } = await readPages((start, end) => supabase
+      .from("media_assets")
+      .select("id, business_id, service_id, object_key, display_order, created_at", { count: "exact" })
+      .in(column, batch).eq("status", "active").eq("visibility", "public")
+      .in("category", column === "service_id" ? ["service_photo"] : ["business_cover", "business_gallery"])
+      .order("created_at").order("id").range(start, end));
+    if (error) throw new Error("Unable to load business media.");
+    media.push(...data.map((asset) => ({ ...asset, url: "/api/business-photos/" + asset.id })));
+  }
+  return groupByKey(media, (asset) => String(asset[column]));
 }
 
 function compareServicePhotos(
@@ -87,14 +91,27 @@ export async function getMyProviderApplication(): Promise<ProviderApplicationSum
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("provider_applications")
-    .select("id, status, business_id, business_name, review_notes, submitted_at, reviewed_at")
+    .select("id, status, business_id, business_name, review_notes, submitted_at, reviewed_at, upload_manifest, identity_documents")
     .eq("applicant_id", current.user.id)
     .order("submitted_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) throw new Error("Application status is temporarily unavailable.");
+  if (!data) return null;
+  const files = data.status === "pending" && data.upload_manifest?.length
+    ? await supabase.from("media_assets").select("id,original_filename")
+        .eq("owner_id", current.user.id).eq("provider_application_id", data.id)
+        .eq("status", "active").eq("visibility", "private").eq("category", "identity_document")
+        .order("created_at").order("id")
+    : { data: [], error: null };
+  if (files.error) throw new Error("Application uploads are temporarily unavailable.");
+  const documents = data.status === "pending" ? documentProgress(data.upload_manifest, files.data ?? []) : [];
+  if (!documents) throw new Error("Application document information unavailable.");
   return {
+    needsLink: Array.isArray(data.identity_documents) &&
+      data.identity_documents.some((file: { path?: string }) => Boolean(file?.path)),
+    documents,
     id: String(data.id),
     status: data.status as ProviderApplicationSummary["status"],
     businessId: data.business_id ? String(data.business_id) : null,
@@ -125,37 +142,37 @@ export async function getMyBusiness() {
 export async function getMyServices(businessId?: string) {
   const current = await requireRole("provider", "/tenant-dashboard/services");
   const supabase = await createSupabaseServerClient();
-  let query = supabase.from("business_services").select("*, business_service_photos(*)").order("created_at", { ascending: false });
-  if (businessId) query = query.eq("business_id", businessId);
-  else {
-    const { data: business } = await supabase.from("businesses").select("id").eq("owner_id", current.user.id).limit(1).maybeSingle();
+  if (!businessId) {
+    const { data: business, error } = await supabase.from("businesses").select("id").eq("owner_id", current.user.id).maybeSingle();
+    if (error) throw new Error("Unable to load provider business.");
     if (!business) return [];
-    query = query.eq("business_id", business.id);
+    businessId = business.id;
   }
-  const { data, error } = await query;
+  const { data, error } = await readPages((start, end) => supabase.from("business_services")
+    .select("id, business_id, title, category, description, starting_price, duration_minutes, status, business_service_photos(storage_path,sort_order)", { count: "exact" })
+    .eq("business_id", businessId).order("created_at", { ascending: false }).order("id").range(start, end));
   if (error) throw new Error("Unable to load provider services.");
   const serviceIds = (data ?? []).map((row) => String(row.id));
   const media = await getActiveMedia(supabase, "service_id", serviceIds);
-  return (data ?? []).map((row) => {
+  return data.map((row): TenancyService => {
     const photos = (Array.isArray(row.business_service_photos) ? row.business_service_photos : []) as Array<Record<string, unknown>>;
-    const serviceMedia = media
-      .filter((asset) => asset.service_id === row.id && asset.category === "service_photo" && asset.url)
+    const serviceMedia = (media.get(String(row.id)) ?? [])
       .sort(compareServicePhotos);
     const r2Photos = serviceMedia.map((asset) => String(asset.url));
     const r2AssetIds = serviceMedia.map((asset) => String(asset.id));
-    return ({
-    id: String(row.id),
-    businessId: String(row.business_id),
-    category: String(row.category),
-    title: String(row.title),
-    description: String(row.description),
-    price: row.starting_price === null ? "" : `₱${Number(row.starting_price).toLocaleString("en-PH")}`,
-    duration: row.duration_minutes ? `${row.duration_minutes} min` : "By appointment",
-    status: ({ active: "Active", draft: "Draft", paused: "Paused" } as const)[row.status as "active" | "draft" | "paused"],
-    photos: r2Photos.length ? r2Photos : photos.sort((a, b) => Number(a.sort_order) - Number(b.sort_order)).map((photo) => String(photo.storage_path)),
-    photoAssetIds: r2Photos.length ? r2AssetIds : photos.map(() => null),
+    return {
+      id: String(row.id),
+      businessId: String(row.business_id),
+      category: String(row.category),
+      title: String(row.title),
+      description: String(row.description),
+      price: row.starting_price === null ? "" : `₱${Number(row.starting_price).toLocaleString("en-PH")}`,
+      duration: row.duration_minutes ? `${row.duration_minutes} min` : "By appointment",
+      status: ({ active: "Active", draft: "Draft", paused: "Paused" } as const)[row.status as "active" | "draft" | "paused"],
+      photos: r2Photos.length ? r2Photos : photos.sort((a, b) => Number(a.sort_order) - Number(b.sort_order)).map((photo) => String(photo.storage_path)),
+      photoAssetIds: r2Photos.length ? r2AssetIds : photos.map(() => null),
+    };
   });
-  }) as TenancyService[];
 }
 
 export async function getPublishedBusiness(slug: string) {
@@ -175,13 +192,13 @@ export async function getPublishedBusiness(slug: string) {
 
 export async function getPublishedBusinessServices(businessId: string) {
   const supabase = await createSupabasePublicClient();
-  const { data, error } = await supabase
+  const { data, error } = await readPages((start, end) => supabase
     .from("business_services")
-    .select("id, category, title, description, starting_price, duration_minutes, status, businesses!inner(status)")
+    .select("id, category, title, description, starting_price, duration_minutes, status, businesses!inner(status)", { count: "exact" })
     .eq("business_id", businessId)
     .eq("businesses.status", "published")
     .eq("status", "active")
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true }).order("id").range(start, end));
   if (error) throw new Error("Unable to load business services.");
   const media = await getActiveMedia(supabase, "service_id", (data ?? []).map((row) => String(row.id)));
   return (data ?? []).map((row) => ({
@@ -193,8 +210,7 @@ export async function getPublishedBusinessServices(businessId: string) {
     duration: row.duration_minutes ? `${row.duration_minutes} min` : "By appointment",
     status: "Active" as const,
     price: row.starting_price === null ? "Contact for pricing" : `₱${Number(row.starting_price).toLocaleString("en-PH")}`,
-    photos: media
-      .filter((asset) => asset.service_id === row.id && asset.category === "service_photo" && asset.url)
+    photos: (media.get(String(row.id)) ?? [])
       .sort(compareServicePhotos)
       .map((asset) => String(asset.url)),
   }));
@@ -204,21 +220,17 @@ export async function getPublishedBusinessCards(): Promise<BusinessCardProps[]> 
   const supabase = await createSupabasePublicClient();
   // Explicit status filtering also protects owner/admin sessions, whose RLS
   // permissions can otherwise read unpublished records.
-  const { data, error } = await supabase.from("businesses")
-    .select("id, slug, name, provider_type, cover_photo_path, business_locations(*), business_services(category, starting_price, status)")
-    .eq("status", "published").order("created_at", { ascending: false });
+  const { data, error } = await readPages((start, end) => supabase.from("businesses")
+    .select("id, slug, name, provider_type, cover_photo_path, business_locations(*), business_services(category, starting_price, status)", { count: "exact" })
+    .eq("status", "published").order("created_at", { ascending: false }).order("id").range(start, end));
   if (error) throw new Error("Unable to load businesses.");
   const ids = (data ?? []).map((business) => String(business.id));
-  const { data: media, error: mediaError } = ids.length ? await supabase.from("media_assets")
-    .select("id, business_id, object_key").in("business_id", ids)
-    .eq("status", "active").eq("visibility", "public")
-    .in("category", ["business_cover", "business_gallery"]).order("created_at").order("id") : { data: [], error: null };
-  if (mediaError) throw new Error("Unable to load business photos.");
+  const media = await getActiveMedia(supabase, "business_id", ids);
   return (data ?? []).map((row) => {
     const location = mapLocation(Array.isArray(row.business_locations) ? row.business_locations[0] : row.business_locations);
     const services = row.business_services.filter((service) => service.status === "active");
     const prices = services.flatMap((service) => service.starting_price === null ? [] : [Number(service.starting_price)]);
-    const photos = (media ?? []).filter((photo) => photo.business_id === row.id)
+    const photos = (media.get(String(row.id)) ?? [])
       .sort((a, b) => Number(b.object_key === row.cover_photo_path) - Number(a.object_key === row.cover_photo_path));
     return {
       slug: String(row.slug), businessName: String(row.name), location: formatBusinessAddress(location),

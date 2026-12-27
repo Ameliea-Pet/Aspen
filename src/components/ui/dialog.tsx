@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Dialog as Primitive } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 
 export function Dialog({
@@ -14,69 +15,36 @@ export function Dialog({
   children: ReactNode;
   className?: string;
 }) {
-  useEffect(() => {
-    if (!open) return;
-
-    const html = document.documentElement;
-    const body = document.body;
-    const previousHtmlOverflow = html.style.overflow;
-    const previousBodyOverflow = body.style.overflow;
-    const previousBodyPaddingRight = body.style.paddingRight;
-    const scrollbarWidth = window.innerWidth - html.clientWidth;
-
-    html.style.overflow = "hidden";
-    body.style.overflow = "hidden";
-    if (scrollbarWidth > 0) {
-      body.style.paddingRight = `${scrollbarWidth}px`;
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onOpenChange(false);
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      html.style.overflow = previousHtmlOverflow;
-      body.style.overflow = previousBodyOverflow;
-      body.style.paddingRight = previousBodyPaddingRight;
-    };
-  }, [open, onOpenChange]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className={`fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-4 sm:p-6 ${className}`}
-      role="dialog"
-      aria-modal="true"
-    >
-      <button
-        type="button"
-        aria-label="Close dialog"
-        className="absolute inset-0 bg-[#171817]/45 backdrop-blur-[2px]"
-        onClick={() => onOpenChange(false)}
-      />
-      {children}
-    </div>
+    <Primitive.Root open={open} onOpenChange={onOpenChange}>
+      <Primitive.Portal>
+        <Primitive.Backdrop className="fixed inset-0 z-[70] bg-[#171817]/45 backdrop-blur-[2px]" />
+        <Primitive.Viewport className={`fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-4 sm:p-6 ${className}`}>
+          {children}
+        </Primitive.Viewport>
+      </Primitive.Portal>
+    </Primitive.Root>
   );
 }
 
 export function DialogContent({
   children,
+  label,
   className = "",
 }: {
   children: ReactNode;
+  label: string;
   className?: string;
 }) {
   return (
-    <div
+    <Primitive.Popup aria-label={label}
       className={
         "relative z-10 my-auto max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xl outline-none sm:p-8 " +
         className
       }
     >
       {children}
-    </div>
+    </Primitive.Popup>
   );
 }
 

@@ -1,15 +1,12 @@
 import {
   AppointmentManagementPage,
 } from "@/features/appointments";
-import { mapAppointmentRow } from "@/features/appointments/api/queries";
-import { createSupabaseServerClient } from "@/lib/supabase/server-client";
-import { requireRole } from "@/server/auth/guard";
+import { readAppointments } from "@/features/appointments/api/read";
 import { getMyBusiness } from "@/features/tenancy/api/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function TenantAppointmentsPage() {
-  await requireRole("provider", "/tenant-dashboard/appointments");
   const business = await getMyBusiness();
   if (!business) {
     return (
@@ -21,19 +18,16 @@ export default async function TenantAppointmentsPage() {
       </>
     );
   }
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase
-    .from("appointments")
-    .select("*")
-    .eq("business_id", business.slug)
-    .order("appointment_date", { ascending: true });
-
+  const { appointments, failed } = await readAppointments("business_uuid", business.id);
   return (
     <>
-      <AppointmentManagementPage
-        initialAppointments={(data ?? []).map((row) => mapAppointmentRow(row))}
+      {failed && <p role="alert" className="mb-4 rounded-lg bg-amber-50 p-4 text-amber-950">
+        Some appointments could not be loaded. <a className="underline" href="/tenant-dashboard/appointments">Retry</a>
+      </p>}
+      {(!failed || appointments.length > 0) && <AppointmentManagementPage
+        initialAppointments={appointments}
         businessId={business.slug}
-      />
+      />}
     </>
   );
 }

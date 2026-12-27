@@ -1,4 +1,5 @@
 import {planSchema} from "@/features/subscriptions/data/plans";
+import { durationMinutes } from "./duration";
 import { z } from "zod";
 
 const optionalText = z.string().trim().max(500).optional().or(z.literal(""));
@@ -36,7 +37,7 @@ export const businessServiceSchema = z.object({
     const normalized = value.replace(/^₱\s*/, "").replace(/,/g, "");
     return /^\d+(\.\d{1,2})?$/.test(normalized) && Number(normalized) <= 9999999999.99;
   }, "Enter a valid non-negative price with at most two decimal places."),
-  duration: z.string().trim().max(40),
+  duration: z.string().trim().max(40).refine((v) => durationMinutes(v) !== undefined, "Enter minutes, hours or By appointment."),
   photos: z.array(z.string().max(500)).max(6).default([]),
   status: z.enum(["Active", "Draft", "Paused"]),
 });
@@ -67,7 +68,7 @@ export const providerApplicationSchema = businessProfileSchema.extend({
   selectedPlan: planSchema,
   selectedServices: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
   identity: identityDetailsSchema,
-  uploadedFiles: z.record(z.string().trim().min(1).max(160), z.string().trim().min(1).max(500)).default({}),
+  uploadedFiles: z.record(z.string().trim().min(1).max(160), z.string().trim().min(1).max(180)).refine((files) => Object.keys(files).length <= 30, "Select up to 30 documents.").default({}),
   billing: z.object({
     fullName: z.string().trim().min(2).max(160),
     email: z.string().trim().email(),
@@ -85,7 +86,7 @@ export const businessAmenitiesUpdateSchema = z.object({
     id: z.string().trim().min(1).max(80),
     label: z.string().trim().min(1).max(120),
     custom: z.boolean().optional(),
-  })).max(40),
+  })).max(40).refine((items) => new Set(items.map((item) => item.id)).size === items.length, "Choose each amenity once."),
 });
 
 export type BusinessLocationInput = z.infer<typeof businessLocationSchema>;

@@ -207,7 +207,7 @@ export function BusinessPhotoManager({ controller }: { controller: BusinessPhoto
       </div>}
       {busy && <div role="status" aria-live="polite" className="space-y-2 text-sm text-[#3c6355]"><span className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" />{uploadingQueue ? "Uploading photos and refreshing gallery…" : "Saving photo changes…"}</span>{!uploadingQueue && <progress aria-label="Photo upload progress" value={progress} max={100} className="h-2 w-full accent-[#3c6355]" />}</div>}
       <Dialog open={Boolean(deletePhoto)} onOpenChange={(open) => { if (!open && !busy) setDeletePhoto(null); }}>
-        <DialogContent><DialogHeader><h2 className="text-lg font-semibold">Delete this business photo?</h2><p className="mt-2 text-sm text-slate-500">It will be removed from your gallery and public listing. If it is the cover, another photo will be selected.</p></DialogHeader>
+        <DialogContent label="Delete this business photo?"><DialogHeader><h2 className="text-lg font-semibold">Delete this business photo?</h2><p className="mt-2 text-sm text-slate-500">It will be removed from your gallery and public listing. If it is the cover, another photo will be selected.</p></DialogHeader>
           <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setDeletePhoto(null)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void run(async () => { if (deletePhoto) await mutate("delete", deletePhoto.id); setDeletePhoto(null); })}>Delete photo</Button></div>
         </DialogContent>
       </Dialog>

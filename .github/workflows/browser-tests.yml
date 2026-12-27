@@ -1,0 +1,23 @@
+name: Browser tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.10.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Prepare isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts playwright@1.66.1 esbuild@0.28.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - run: pnpm run test:browser
+        env:
+          BROWSER_TOOLS: ${{ runner.temp }}/browser/node_modules

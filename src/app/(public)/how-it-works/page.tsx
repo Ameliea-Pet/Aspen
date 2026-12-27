@@ -1,3 +1,5 @@
-export default function PlaceholderPage() {
-  return null;
+import { redirect } from "next/navigation";
+
+export default function LegacyPage() {
+  redirect("/#how-it-works");
 }

@@ -49,8 +49,7 @@ import {
 import {planFromQuery} from "@/features/subscriptions/data/plans";
 import { submitProviderApplication } from "@/features/tenancy/api/actions";
 import { providerApplicationSchema } from "@/features/tenancy/schemas";
-import { linkApplicationMedia } from "@/features/media/api/actions";
-import { uploadMediaFile } from "@/features/media/client";
+import { validateDocuments, submitDocuments } from "@/features/tenancy/submit-documents";
 import { AuthDialog } from "@/features/auth/components/auth-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import type { ProviderApplicationSummary } from "@/features/tenancy/types";
@@ -111,6 +110,8 @@ export function ListingPage({
   const [billingErrors, setBillingErrors] = useState<Record<string, string>>({});
   const [submissionOpen, setSubmissionOpen] = useState(false);
   const [submissionError, setSubmissionError] = useState("");
+  const [resumeFiles, setResumeFiles] = useState<Record<string, File>>({});
+  const incomplete = initialApplication?.status === "pending" && (initialApplication.needsLink || initialApplication.documents.some((doc) => !doc.assetId));
   const [submitting, setSubmitting] = useState(false);
   const [authGateOpen, setAuthGateOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
@@ -241,6 +242,7 @@ export function ListingPage({
   };
 
   const submitApplication = async () => {
+    if (submitting) return;
     setSubmissionError("");
     if (!selectedPlan) { setSubmissionError("Choose a subscription plan before submitting."); return; }
     const parsed = providerApplicationSchema.safeParse(applicationInput);
@@ -249,44 +251,56 @@ export function ListingPage({
       return;
     }
 
-    const { data: authData } = await getSupabaseBrowserClient().auth.getUser();
-    if (!authData.user?.email_confirmed_at) {
-      setSubmissionError("Please sign in and verify your email before submitting your application.");
-      setAuthGateOpen(true);
+    const fileError = validateDocuments(parsed.data.uploadedFiles, identityFiles);
+    if (fileError) {
+      setSubmissionError(fileError);
       return;
     }
-    setAuthenticatedUser(authData.user);
-
     setSubmitting(true);
-    const result = await submitProviderApplication(parsed.data);
-    if (!result.ok) {
-      setSubmitting(false);
-      setSubmissionError(result.error);
-      return;
-    }
-
     try {
-      const uploadedAssets = [];
-      for (const file of Object.values(identityFiles)) {
-        const asset = await uploadMediaFile(file, {
-          providerApplicationId: result.id,
-          category: "identity_document",
-          visibility: "private",
-        });
-        uploadedAssets.push(asset.id);
+      const { data: authData, error } = await getSupabaseBrowserClient().auth.getUser();
+      if (error && (error.status === 429 || (error.status ?? 0) >= 500 || error.name === "AuthRetryableFetchError")) {
+        setSubmissionError("Could not verify your session. Please try again.");
+        return;
       }
-      if (uploadedAssets.length) {
-        const linked = await linkApplicationMedia(result.id, uploadedAssets);
-        if (!linked.ok) throw new Error(linked.error);
+      if (!authData.user?.email_confirmed_at) {
+        setSubmissionError("Please sign in and verify your email before submitting your application.");
+        setAuthGateOpen(true);
+        return;
       }
-    } catch (error) {
-      setSubmissionError(error instanceof Error ? error.message : "The application was saved, but the identity files could not be uploaded.");
+      setAuthenticatedUser(authData.user);
+      const result = await submitProviderApplication(parsed.data);
+      if (!result.ok) {
+        setSubmissionError(result.error);
+        return;
+      }
+      await submitDocuments(result.id, Object.entries(parsed.data.uploadedFiles).map(([label, name]) =>
+        ({ label, name: name.trim(), assetId: null })), identityFiles);
+      useListingStore.getState().reset();
+      setSubmissionOpen(true);
+    } catch {
+      setSubmissionError("We could not finish your application. Check your saved uploads and retry.");
+    } finally {
       setSubmitting(false);
-      return;
+      router.refresh();
     }
-    useListingStore.getState().reset();
-    setSubmitting(false);
-    setSubmissionOpen(true);
+  };
+
+  const resume = async () => {
+    if (!initialApplication || submitting) return;
+    setSubmitting(true);
+    setSubmissionError("");
+    try {
+      await submitDocuments(initialApplication.id, initialApplication.documents, resumeFiles);
+      useListingStore.getState().reset();
+      setResumeFiles({});
+      setSubmissionOpen(true);
+    } catch (error) {
+      setSubmissionError(error instanceof Error ? error.message : "Please retry the missing documents.");
+    } finally {
+      setSubmitting(false);
+      router.refresh();
+    }
   };
 
   const handleFile = (label: string, file?: File) => {
@@ -346,7 +360,7 @@ export function ListingPage({
               <p className="font-semibold">
                 Your application for {initialApplication.businessName} is {initialApplication.status}.
               </p>
-              {initialApplication.status === "pending" && (
+              {initialApplication.status === "pending" && !incomplete && (
                 <p className="mt-1">Our team is reviewing your registration. You can return here to check for updates.</p>
               )}
               {initialApplication.status === "rejected" && (
@@ -389,6 +403,18 @@ export function ListingPage({
             <OnboardingAccessCard status="admin" />
           ) : initialApplication?.status === "approved" ? (
             <OnboardingAccessCard status="approved" />
+          ) : initialApplication && incomplete ? (
+            <Card className="space-y-4 p-6">
+              <h2 className="font-semibold">Finish your document uploads</h2>
+              <p>Your application is saved. Reselect only the missing files to complete submission.</p>
+              {initialApplication.documents.map((doc) => doc.assetId
+                ? <p key={doc.label}>{doc.label} uploaded</p>
+                : <FileUpload key={doc.label} label={doc.label + " · " + doc.name}
+                    required fileName={resumeFiles[doc.label]?.name}
+                    onFile={(file) => file && setResumeFiles((prev) => ({ ...prev, [doc.label]: file }))} />)}
+              {submissionError && <p role="alert" className="text-red-700">{submissionError}</p>}
+              <Button disabled={submitting} onClick={resume}>{submitting ? "Uploading…" : "Complete submission"}</Button>
+            </Card>
           ) : initialApplication?.status === "pending" ? (
             <OnboardingAccessCard status="pending" />
           ) : (
@@ -484,7 +510,7 @@ export function ListingPage({
         </div>
       </div>
       <Dialog open={submissionOpen} onOpenChange={setSubmissionOpen}>
-        <DialogContent className="max-w-md p-6 sm:p-8">
+        <DialogContent label="Application submitted" className="max-w-md p-6 sm:p-8">
           <DialogClose onClick={() => setSubmissionOpen(false)} />
           <div className="flex flex-col items-center text-center">
             <span className="flex size-12 items-center justify-center rounded-full bg-[#eef7f1] text-[#3c6355]">
@@ -824,6 +850,7 @@ function LocationFields({
           onChange={(value) => onLocationFieldChange("barangay", value)}
         />
         <StreetAddressField
+          key={JSON.stringify([locationDetails.province, locationDetails.cityMunicipality, locationDetails.barangay])}
           locationDetails={locationDetails}
           onLocationFieldChange={onLocationFieldChange}
         />
@@ -951,24 +978,31 @@ function StreetAddressField({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
 
+  const addressLookup = useRef<AbortController | null>(null);
+  useEffect(() => () => addressLookup.current?.abort(), []);
+
   const searchAddress = async () => {
     const parts = [locationDetails.streetAddress, locationDetails.barangay, locationDetails.cityMunicipality, locationDetails.province].filter(Boolean);
     if (parts.length < 2) {
       setMessage("Add a street and city or municipality before searching.");
       return;
     }
+    addressLookup.current?.abort();
+    const controller = new AbortController();
+    addressLookup.current = controller;
     setLoading(true);
     setMessage("");
     try {
-      const response = await fetch(`/api/geocode/address?q=${encodeURIComponent(parts.join(", "))}`);
+      const response = await fetch(`/api/geocode/address?q=${encodeURIComponent(parts.join(", "))}`, { signal: controller.signal });
       const payload = await response.json();
+      if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(payload.error ?? "Address search failed.");
       setResults(payload as AddressResult[]);
       if (!payload.length) setMessage("No precise map match was found. You can still save the address and verify it later.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Address search failed.");
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Address search failed.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
@@ -979,6 +1013,8 @@ function StreetAddressField({
         <Input
           value={locationDetails.streetAddress}
           onChange={(event) => {
+            addressLookup.current?.abort();
+            setLoading(false);
             onLocationFieldChange("streetAddress", event.target.value);
             setResults([]);
             setMessage("");
@@ -1445,13 +1481,15 @@ function FileUpload({
   label,
   fileName,
   onFile,
+  required = false,
 }: {
+  required?: boolean;
   label: string;
   fileName?: string;
   onFile: (file?: File) => void;
 }) {
   return (
-    <FieldLabel label={label} hint="Optional">
+    <FieldLabel label={label} hint={required ? "Required to finish" : "Optional"}>
       <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#d2d5d2] px-3 py-3">
         <span className="flex items-center gap-2 text-sm text-[#777b78]">
           <FileCheck2 size={18} />
